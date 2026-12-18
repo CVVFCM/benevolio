@@ -45,7 +45,7 @@ final class BackofficeSsoLoginTest extends WebTestCase
 
         self::assertResponseRedirects();
         $authorization = FakeOidcProvider::readAuthorizationRequest((string) $this->client->getResponse()->headers->get('Location'));
-        self::assertSame('http://localhost/oidc/callback', $authorization['redirect_uri']);
+        self::assertSame('http://localhost/oidc/check', $authorization['redirect_uri']);
         self::assertSame(FakeOidcProvider::CLIENT_ID, $authorization['params']['client_id'] ?? null);
         self::assertSame('openid profile email', $authorization['params']['scope'] ?? null);
         self::assertSame('S256', $authorization['params']['code_challenge_method'] ?? null);
@@ -118,7 +118,7 @@ final class BackofficeSsoLoginTest extends WebTestCase
 
         $authorization = $this->startSsoLogin('/oidc/start');
         $code = FakeOidcProvider::issueCode(['sub' => 'kc-1', 'email' => 'tresorier@jardins.test'], $authorization['nonce']);
-        $this->client->request(Request::METHOD_GET, '/oidc/callback?'.http_build_query(['code' => $code, 'state' => $authorization['state']]));
+        $this->client->request(Request::METHOD_GET, '/oidc/check?'.http_build_query(['code' => $code, 'state' => $authorization['state']]));
 
         self::assertResponseRedirects('/login');
         $this->client->followRedirect();
@@ -157,7 +157,7 @@ final class BackofficeSsoLoginTest extends WebTestCase
         $authorization = $this->startSsoLogin('/oidc/start');
         $code = FakeOidcProvider::issueCode(['sub' => 'kc-1', 'email' => 'tresorier@jardins.test', 'email_verified' => true], $authorization['nonce']);
         // Not the state this browser was given: a login started elsewhere.
-        $this->client->request(Request::METHOD_GET, '/oidc/callback?'.http_build_query(['code' => $code, 'state' => 'forged']));
+        $this->client->request(Request::METHOD_GET, '/oidc/check?'.http_build_query(['code' => $code, 'state' => 'forged']));
 
         self::assertResponseRedirects('/login');
         $this->client->followRedirect();

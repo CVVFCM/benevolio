@@ -71,7 +71,7 @@ app:
   s3Region: fr-par
   s3Bucket: benevolio
   # The CDV Ardennes SSO: Keycloak realm `coupee`, client `benevolio`. The client must list
-  # https://<host>/oidc/callback and https://<host>/a/* as redirect URIs, `+` as post-logout
+  # https://<host>/oidc/check and https://<host>/a/* as redirect URIs, `+` as post-logout
   # redirect URIs, and https://<host>/oidc/backchannel-logout as its back-channel logout URL
   # (session required). The realm must verify emails: a login with an unverified address
   # is refused. The secret is secrets.oidcClientSecret.
