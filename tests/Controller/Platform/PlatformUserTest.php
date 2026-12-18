@@ -53,7 +53,7 @@ final class PlatformUserTest extends WebTestCase
 
         $user = $this->findOne(User::class, ['email' => 'premier@jardins.test']);
         self::assertTrue($user->isOwner());
-        self::assertFalse($user->hasPassword());
+        self::assertFalse($user->hasLoggedIn());
 
         self::assertEmailCount(1);
         $email = self::getMailerMessage();

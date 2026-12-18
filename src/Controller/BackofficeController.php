@@ -16,8 +16,8 @@ use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
  * Where a login lands when nothing asked for a page first: the platform for a
  * super-admin, the association's back office for everyone else.
  *
- * form_login's default target, and where « Choisissez votre mot de passe » sends a saved
- * password: the one place that decides. `/` is the public home page, not for staff. The
+ * The SSO's default target, and the link the invitation mail carries: the one place that
+ * decides. `/` is the public home page, not for staff. The
  * home page links here too, as « Espace administrateur ».
  */
 #[Route(path: '/espace', name: 'backoffice', methods: [Request::METHOD_GET])]

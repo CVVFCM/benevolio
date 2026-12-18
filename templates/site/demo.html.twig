@@ -55,11 +55,17 @@
                 L'administration de l'association : déclarations à valider, exercices et barème,
                 écritures comptables, reçus fiscaux.
             </p>
+            <p>
+                On s'y connecte avec un compte CDV Ardennes, comme dans la vraie administration :
+                celui de la démo est partagé.
+            </p>
             <dl class="demo__login">
                 <div><dt>Adresse électronique</dt><dd><code>{{ admin_email }}</code></dd></div>
                 <div><dt>Mot de passe</dt><dd><code>{{ admin_password }}</code></dd></div>
             </dl>
-            <p><a class="button-link button--tape" href="{{ path('login') }}">Se connecter à l'administration</a></p>
+            {# The other-account prompt: a visitor already logged in to CDV Ardennes under their own
+               address would otherwise be let through as themselves, and refused. #}
+            <p><a class="button-link button--tape" href="{{ path('_oidc_login_start_main', {(another_account): 1}) }}">Se connecter à l'administration</a></p>
         </div>
     </article>
 {% endblock %}

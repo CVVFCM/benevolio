@@ -8,11 +8,12 @@ use App\Exception\InvalidEntityStateException;
 use App\Repository\UserRepository;
 use App\Security\Role;
 use App\Validator\OneOwnerPerOrganization;
+use DateTimeImmutable;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Bridge\Doctrine\Validator\Constraints\UniqueEntity;
 use Symfony\Component\Security\Core\User\EquatableInterface;
-use Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface;
 use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Validator\Constraints as Assert;
@@ -20,9 +21,11 @@ use Symfony\Component\Validator\Constraints as Assert;
 use function in_array;
 
 /**
- * A back-office account. Volunteers are NOT users: they have no account and
- * identify themselves on the public declaration form with an email one-time
- * code.
+ * A back-office account. Volunteers are NOT users: they are App\Entity\Person.
+ *
+ * It has no password: everyone logs in through the CDV Ardennes SSO, which hands back a
+ * verified email, and the account is found by that email. An account is created here,
+ * by email, before its holder ever logs in — nothing is created from the SSO side.
  *
  * User is deliberately NOT tenant-aware. The Doctrine tenant filter must never
  * apply to the user provider, because authentication happens before the tenant
@@ -36,10 +39,9 @@ use function in_array;
 #[ORM\Table(name: 'app_user')]
 #[UniqueEntity(fields: ['email'], message: 'Cette adresse électronique est déjà utilisée.')]
 #[OneOwnerPerOrganization]
-class User implements UserInterface, PasswordAuthenticatedUserInterface, EquatableInterface
+class User implements UserInterface, EquatableInterface
 {
     public const int EMAIL_MAX_LENGTH = 180;
-    public const int PASSWORD_MIN_LENGTH = 8;
 
     #[ORM\Id]
     #[ORM\Column(type: UuidType::NAME, unique: true)]
@@ -52,26 +54,13 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface, Equatab
     private string $email = '';
 
     /**
-     * The hashed password — never the plaintext one.
+     * The last time this account logged in through the SSO. Null until the first time,
+     * which is what the back office shows as « Invitation en attente ».
      *
-     * Null until the account's holder chooses one: accounts are created without a
-     * password and receive a login link instead (App\User\LoginLinkMailer). Null is
-     * what the back office shows as « Invitation en attente », and an account in that
-     * state cannot log in with a password at all.
+     * Set on a real login only: a super-admin acting as the account does not count.
      */
-    #[ORM\Column(nullable: true)]
-    private ?string $password = null;
-
-    /**
-     * NOT persisted. Carries the plaintext password from a form to the hasher,
-     * and is cleared as soon as it has been hashed. Only ever non-null for the
-     * duration of one request.
-     */
-    #[Assert\Length(min: self::PASSWORD_MIN_LENGTH)]
-    private ?string $plainPassword = null;
-
-    #[ORM\Column(options: ['default' => 0])]
-    private int $loginLinkVersion = 0;
+    #[ORM\Column(type: Types::DATETIME_IMMUTABLE, nullable: true)]
+    private ?DateTimeImmutable $lastLoginAt = null;
 
     /**
      * Stored as the string values of App\Security\Role. Kept as strings rather
@@ -152,91 +141,38 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface, Equatab
         return $this->email;
     }
 
-    public function getPassword(): ?string
+    public function getLastLoginAt(): ?DateTimeImmutable
     {
-        return $this->password;
+        return $this->lastLoginAt;
     }
 
     /**
-     * False while the invitation is pending: the account exists but its holder has
-     * not chosen a password yet.
+     * Whether the holder has logged in at least once. False is « Invitation en
+     * attente »: the account exists, and nobody has used it yet.
      */
-    /**
-     * Part of every login link's signature (config/packages/security.yaml), so
-     * bumping it invalidates all the links this account was ever sent.
-     */
-    public function getLoginLinkVersion(): int
+    public function hasLoggedIn(): bool
     {
-        return $this->loginLinkVersion;
+        return null !== $this->lastLoginAt;
     }
 
-    /**
-     * Called when a login link is used: that link, and any other still in a mailbox,
-     * stop working. A link is a one-time key, not a week-long one.
-     */
-    public function invalidateLoginLinks(): void
+    public function recordLogin(DateTimeImmutable $at): void
     {
-        ++$this->loginLinkVersion;
+        $this->lastLoginAt = $at;
     }
 
     /**
      * Whether a session opened as $user may go on being this account.
      *
-     * Symfony asks on every request and logs the session out on "no". Its own
-     * comparison skips the password when the session's copy has none — which is
-     * every session opened by an invitation link. Two people on one invitation
-     * (a shared mailbox, a forwarded mail) therefore both stayed logged in after the
-     * first chose a password, and the second could then choose another. Comparing
-     * the password here, null included, ends every other session the moment one is
-     * set or changed.
-     *
-     * NOT the login-link version: using a link bumps it, and comparing it would log
-     * out the very session the link just opened.
+     * Symfony asks on every request and logs the session out on "no": an account whose
+     * email or roles changed, or that was deleted and recreated, is not the one the
+     * session was opened for. Not the last login, which every login moves.
      */
     public function isEqualTo(UserInterface $user): bool
     {
         return $user instanceof self
             && $this->id->equals($user->id)
             && $this->email === $user->email
-            && $this->password === $user->password
             && $this->getRoles() === $user->getRoles();
-    }
-
-    public function hasPassword(): bool
-    {
-        return null !== $this->password;
-    }
-
-    /**
-     * Expects an already-hashed password (see UserPasswordHasherInterface).
-     */
-    public function setPassword(string $hashedPassword): self
-    {
-        $this->password = $hashedPassword;
-
-        return $this;
-    }
-
-    public function getPlainPassword(): ?string
-    {
-        return $this->plainPassword;
-    }
-
-    public function setPlainPassword(?string $plainPassword): self
-    {
-        $this->plainPassword = '' === $plainPassword ? null : $plainPassword;
-
-        return $this;
-    }
-
-    /**
-     * Forgets the plaintext password once it has been hashed. Symfony 8 removed
-     * UserInterface::eraseCredentials(), so callers that set a plain password are
-     * responsible for calling this — see App\Command\CreateUserCommand.
-     */
-    public function erasePlainPassword(): void
-    {
-        $this->plainPassword = null;
     }
 
     /**

@@ -33,16 +33,13 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  * session, and Symfony then marks the response `private, must-revalidate`: every
  * response, since this runs on every request. That silently made the public home
  * page uncacheable and /health with it. (Symfony 8.1.1 did not count this first
- * read; 8.1.11 fixed that, which is how the leak surfaced.) Same guard, same reason,
- * as App\Security\ChoosePasswordEnforcer — plus the remember-me cookie, because an
- * admin coming back on that cookie alone still needs their tenant resolved.
+ * read; 8.1.11 fixed that, which is how the leak surfaced.) The back office has no
+ * remember-me cookie — the SSO logs a returning admin back in — so a session is the only
+ * thing an admin can come back with.
  */
 #[AsTaggedItem(priority: 0)]
 final readonly class UserTenantResolver implements TenantResolver
 {
-    /** Symfony's default name; config/packages/security.yaml does not override it. */
-    private const string REMEMBER_ME_COOKIE = 'REMEMBERME';
-
     public function __construct(
         private TokenStorageInterface $tokenStorage,
     ) {
@@ -54,7 +51,7 @@ final readonly class UserTenantResolver implements TenantResolver
             return null;
         }
 
-        if (!$request->hasPreviousSession() && !$request->cookies->has(self::REMEMBER_ME_COOKIE)) {
+        if (!$request->hasPreviousSession()) {
             return null;
         }
 

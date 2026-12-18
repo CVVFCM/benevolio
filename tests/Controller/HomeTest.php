@@ -6,6 +6,7 @@ namespace App\Tests\Controller;
 
 use App\Factory\OrganizationFactory;
 use App\Guide\GuideCatalog;
+use App\Tests\Support\FakeOidcProvider;
 use App\Tests\Support\LogsInAdmins;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -161,7 +162,8 @@ final class HomeTest extends WebTestCase
     public function the_back_office_link_sends_each_account_where_it_belongs(): void
     {
         $this->client->request(Request::METHOD_GET, '/espace');
-        self::assertResponseRedirects('http://localhost/login');
+        self::assertResponseRedirects();
+        self::assertStringStartsWith(FakeOidcProvider::ISSUER.'/authorize?', (string) $this->client->getResponse()->headers->get('Location'));
 
         $this->loginAsSuperAdmin();
         $this->client->request(Request::METHOD_GET, '/espace');

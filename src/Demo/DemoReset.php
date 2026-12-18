@@ -38,7 +38,6 @@ use LogicException;
 use Psr\Clock\ClockInterface;
 use RuntimeException;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
-use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
 use function array_map;
 use function base64_encode;
@@ -52,7 +51,7 @@ use function sprintf;
  *
  * A FULL restore, not only the declarations: the demo's login is public, so anything an
  * admin can change, a visitor has. The association's identity, its tasks, activities and
- * exercices, its admins (invited ones deleted, the owner's password put back), and the
+ * exercices, its admins (every account but the demo's deleted), and the
  * declarations, volunteers and receipts are all replaced by the seed below. The row of the
  * association itself is kept, so its id — in every receipt key — and its receipt counter
  * survive: numbers are never handed out twice, even here.
@@ -76,7 +75,6 @@ final readonly class DemoReset
         private EntityManagerInterface $entityManager,
         private OrganizationRepository $organizations,
         private UserRepository $users,
-        private UserPasswordHasherInterface $passwordHasher,
         private OwnerAssigner $ownerAssigner,
         private DefaultTasks $defaultTasks,
         private DeclarationConfirmer $confirmer,
@@ -234,10 +232,9 @@ final readonly class DemoReset
 
         $owner->setRoles([Role::ADMIN->value]);
         // Every other account was just deleted, so this one becomes the owner again.
+        // There is no password to put back: the login is a CDV Ardennes account, see
+        // DemoAssociation::ADMIN_PASSWORD.
         $this->ownerAssigner->assignIfFirst($owner);
-        $owner->setPassword($this->passwordHasher->hashPassword($owner, DemoAssociation::ADMIN_PASSWORD));
-        // Any session or link opened under a password a visitor chose is dead.
-        $owner->invalidateLoginLinks();
     }
 
     /**

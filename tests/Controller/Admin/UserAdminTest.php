@@ -52,7 +52,7 @@ final class UserAdminTest extends WebTestCase
         self::assertResponseRedirects();
 
         $user = $this->findOne(User::class, ['email' => 'nouvelle@jardins.test']);
-        self::assertFalse($user->hasPassword());
+        self::assertFalse($user->hasLoggedIn());
         self::assertTrue($user->hasRole(Role::ADMIN));
         self::assertFalse($user->isOwner());
         self::assertSame($organization->getId()->toRfc4122(), $user->getOrganization()?->getId()->toRfc4122());
@@ -62,7 +62,9 @@ final class UserAdminTest extends WebTestCase
         self::assertInstanceOf(TemplatedEmail::class, $email);
         self::assertEmailAddressContains($email, 'To', 'nouvelle@jardins.test');
         self::assertSame('Les Jardins', ($email->getFrom()[0] ?? null)?->getName());
-        self::assertEmailTextBodyContains($email, '/login/lien?');
+        // No credential in it: a link to the back office, which sends them to the SSO.
+        self::assertEmailTextBodyContains($email, 'http://localhost/espace');
+        self::assertEmailTextBodyContains($email, 'compte CDV Ardennes');
     }
 
     #[Test]

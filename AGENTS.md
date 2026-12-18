@@ -59,8 +59,9 @@ Two consequences that are easy to get wrong:
 
 **Volunteers are not `User`s.** They may declare anonymously, identifying themselves on
 the first step of the public form under `/a/{organizationSlug}/declaration`, or log in to
-their association's volunteer space with a mailed link — see *Volunteer accounts*. Only
-back-office staff have passwords.
+their association's volunteer space with a mailed link or the CDV Ardennes SSO — see
+*Volunteer accounts*. **Nobody has a password**: back-office staff log in through the SSO
+only — see *Back-office accounts*.
 
 ### The declaration model
 
@@ -288,12 +289,13 @@ volunteer a link. Until they open it, the association cannot act on it. The clic
 also proves the address works, which is what a CERFA receipt will have to be sent
 to.
 
-**Except for a logged-in volunteer**: their login link already proved the address, so
+**Except for a logged-in volunteer**: their login link, or the SSO's verified email, already
+proved the address, so
 `DeclarationSubmitter::submitAs()` files the declaration under their `Person` and confirms
 it at once through `DeclarationConfirmer::confirmBySubmission()` — same `confirm`
 transition, so the lines cascade and the typed identity is applied — and sends no mail.
 
-- **The emailed URL confirms nothing; a button does** — as for both login links, and for
+- **The emailed URL confirms nothing; a button does** — as for the volunteer's login link, and for
   the same reason: mail scanners fetch every URL in a message before its reader does.
   `DeclarationConfirmController` answers the GET with `DeclarationConfirmer::look()`, which
   changes nothing, and a page carrying one button, « Confirmer ma déclaration », posting to
@@ -377,7 +379,7 @@ Neither is a step of anything: the declaration is confirmed, or ruled on, whethe
 they arrive.
 
 - **A confirmed declaration is announced to the association's admins**: one message, every
-  account with a password in To (`UserRepository::findActiveOf()`), by decision — they see
+  account that has logged in at least once in To (`UserRepository::findActiveOf()`), by decision — they see
   who else was told. A pending invitation gets nothing, and an association with no active
   account no mail at all. Sent for the volunteer's click and for a logged-in volunteer's
   submission, **not** for « Confirmer à la place du bénévole »: the admin who did it is on
@@ -550,7 +552,7 @@ ownership of an association, and changing an account's email. When you add one, 
 
 ## Stack
 
-- **PHP 8.5**, Symfony 8.1.*
+- **PHP 8.5**, Symfony 8.2.* — 8.2 for its `oidc_login` authenticator, see *Back-office accounts*
 - **Doctrine ORM 3** + migrations, **PostgreSQL 18**
 - **EasyAdmin 5** for the back-offices, plain **Symfony Forms** for the public
   volunteer surface
@@ -559,6 +561,9 @@ ownership of an association, and changing an account's email. When you add one, 
 - **AssetMapper** + importmap (`assets/`, `importmap.php`); no Node build step
 - **PHPUnit 13** + **Zenstruck Foundry** + **dama/doctrine-test-bundle**
 - **Mailpit** as the development mail catcher (dev compose only)
+- **web-token/jwt-library**, which `oidc_login` verifies the SSO's tokens with, and
+  **navikt/mock-oauth2-server** as the development SSO (dev compose only) — see
+  *Back-office accounts*.
 - **Stimulus** (`symfony/stimulus-bundle`), installed for the one interaction that
   needed it: adding rows to the actions collection. Its recipe also brought
   `assets/controllers/csrf_protection_controller.js`, which is what makes the
@@ -668,14 +673,63 @@ An association edits its own record — CERFA identity and signature — from
 `/platform`. The slug is read-only on the association's side: it addresses the public
 volunteer URLs, and changing it invalidates links already handed out.
 
-### Back-office accounts — owner, invitations, login links
+### Back-office accounts — the CDV Ardennes SSO, owner, invitations (#65)
+
+**Everyone logs in through the CDV Ardennes SSO**: Keycloak, realm `coupee`, client
+`benevolio`, for every association and every account, super-admins included. There is no
+password, no login form and no login link for the back office. It is Symfony 8.2's native
+**`oidc_login`** authenticator, configured on both firewalls in `config/packages/security.yaml`
+(the volunteer side is under *Volunteer accounts*).
 
 An association manages its own admins from « Administrateurs » in `/admin`
-(`App\Controller\Admin\UserCrudController`). **Nobody types a password for someone
-else**, anywhere: creating an account takes an email address, and its holder is mailed
-a link to choose their own. `/platform` works the same way; only `app:user:create`
-still takes a password, because bootstrapping and `composer reset` cannot wait on mail.
+(`App\Controller\Admin\UserCrudController`). **Accounts are created here, by email,
+before anyone logs in**; nothing is created from the SSO side. `App\User\InvitationMailer`
+tells the holder to log in with their CDV Ardennes account under that address — the mail
+carries no credential, only a link to `/espace`. `/platform` and `app:user:create` work the
+same way.
 
+- **Found by email, on every login** (`user_identifier_claim: email`), whatever its case:
+  `App\Security\BackofficeUserProvider` → `UserRepository::findOneByEmailInsensitive()`.
+  Keycloak lowercases addresses; accounts were typed by hand. Two accounts differing only by
+  case match nothing, rather than whichever row comes first. No `sub` is stored, by decision:
+  changing an email in Keycloak changes which account it opens.
+- **SECURITY — a login whose `email_verified` is not `true` is refused**, before any account
+  is looked up: `App\Security\RequireVerifiedEmail` (on `CheckPassportEvent`, global, so on
+  both firewalls). **Self-registration is open on the realm**: without this, anyone could
+  register the treasurer's address there and open their back office. A missing claim is a
+  refusal. Do not weaken it, and do not match on any claim but a verified email.
+- **An anonymous `/admin` goes straight to Keycloak**: `oidc_login` is the only authenticator
+  able to start a login, so it is the entry point. **`/login` is the error page**
+  (`failure_path`): `App\Controller\LoginController` says why — an unverified address
+  (`UnverifiedEmailException`), an address no account has (`NoBackofficeAccountException`),
+  anything else — answers 401, and offers « Réessayer » and « Utiliser un autre compte ».
+  The latter adds `?autre-compte=1` to the start URL, which `App\Security\AnotherAccountPrompt`
+  turns into `prompt=login`: otherwise Keycloak answers from its open session and the same
+  refusal comes back forever.
+- **Those two exceptions extend `AuthenticationException` directly, on purpose.** Symfony
+  masks a `UserNotFoundException` as « Bad credentials » and serializes no `previous`, so
+  `/login` could not tell the cases apart. Saying « no account for this address » reveals
+  nothing to someone who has just proved they own it. The provider still throws
+  `UserNotFoundException` for the session and `switch_user`, which pass no claims.
+- **`User::$lastLoginAt`**, stamped by `App\Security\RecordBackofficeLogin` on `main`'s
+  `LoginSuccessEvent`. Null is « Invitation en attente » (`User::hasLoggedIn()`);
+  « Renvoyer l'invitation » is offered only then, and the alerts go only to accounts that
+  have logged in. A super-admin acting as an account is not its login. No setter: the
+  factory forces it (`UserFactory::initialize()`), `invited()` sets it to null. The
+  migration that dropped the passwords filled it for every account that had one.
+- **Logging out ends the Keycloak session** (`enable_end_session`): `/logout` redirects to
+  its `end_session_endpoint` with the ID token, and Keycloak sends the browser back to `/`.
+- **Keycloak ending a session ends ours** (back-channel logout). A Keycloak client has
+  **one** back-channel URL, and Symfony gives each firewall its own endpoint and its own
+  record of ended sessions. So `App\Controller\Security\OidcBackChannelLogoutController`,
+  at **`/oidc/backchannel-logout`**, is the URL Keycloak knows: it hands the logout token to
+  both firewalls' `OidcBackChannelLogout` services (by service id). The built-in
+  `/oidc/backchannel-logout/{main,volunteer}` routes exist and are registered nowhere.
+  `App\Security\EndSessionOnSsoLogout` then invalidates the whole session. The ended
+  sessions live in the pool `cache.oidc_ended_sessions`, **in PostgreSQL beside the
+  sessions** — see *Sessions*.
+- **No remember-me on `main`**: the SSO logs a returning admin back in. Hence
+  `App\Tenant\UserTenantResolver`'s guard is the session cookie alone.
 - **Owner.** The first account of an association is its owner: `Role::OWNER`, with
   `ROLE_OWNER: [ROLE_ADMIN]` in the hierarchy. An owner holds **both** stored roles.
   `App\User\OwnerAssigner::assignIfFirst()` grants it, and is called **explicitly** from
@@ -687,61 +741,43 @@ still takes a password, because bootstrapping and `composer reset` cannot wait o
   lets only the owner delete, never the owner account itself, and nobody their own.
   There is no edit (the email is the login) and no batch delete (a second road the
   rules would have to be enforced on twice).
-- **`User::$password` is nullable.** Null is « Invitation en attente »: the account
-  exists and cannot log in with a password. « Renvoyer l'invitation » is offered only
-  in that state — an active account uses « Mot de passe oublié ».
-- **The link is Symfony's `login_link`, not symfonycasts/reset-password-bundle**, which
-  has no tagged release supporting Symfony 8 (only `dev-main`). Swap if one appears.
-  `App\User\LoginLinkMailer` sends both mails: **invitation 7 days, forgotten
-  password 1 hour**, per link via `createLoginLink($user, null, $lifetime)`. Both are
-  single-use — see below.
-- **It injects `security.authenticator.login_link_handler.main` by id.** The
-  autowired `LoginLinkHandlerInterface` is firewall-aware: it picks the firewall from
-  the current request and throws without one — so in a test, or any CLI path.
-- **A link works once.** It is signed with `[id, email, password, loginLinkVersion]`, and
-  `LoginLinkSuccessHandler` bumps `User::$loginLinkVersion` on every link login: the link
-  just used, and any other still in a mailbox for that account, are dead. Setting a
-  password kills them too. Not Symfony's `max_uses`, which needs a cache shared by every
-  pod. Someone who uses their link and leaves without choosing a password asks for another
-  through « Mot de passe oublié », which mails accounts that have none.
-- **The emailed URL logs nobody in; a button does.** `login_link.check_post_only` makes the
-  firewall accept the link on a POST only. `LoginLinkCheckController` answers the GET with
-  one button, « Continuer », posting the link's own parameters back. Mail scanners fetch
-  every URL in a message before its reader does, and would otherwise burn a single-use
-  link. That page sends `Referrer-Policy: no-referrer`: its URL is the credential.
-- **No « remember me » from a link.** Symfony's login-link authenticator attaches the
-  remember-me badge to every login and enables it on a `_remember_me` parameter, query
-  string included. `App\Security\NoRememberMeOnLoginLink` switches it off — a request
-  carrying only that cookie has no session, so no « must choose a password » flag.
-- **`User` is `EquatableInterface`, and compares the password itself.** Symfony's own
-  check skips the password when the session's copy has none, i.e. for every session an
-  invitation opened: two people on one invitation both stayed logged in after the first
-  chose a password. `isEqualTo()` deliberately ignores `loginLinkVersion` — using a link
-  bumps it, and comparing it would log out the session the link just opened.
-- **A link logs in, then forces « Choisissez votre mot de passe ».**
-  `App\Security\LoginLinkSuccessHandler` sets a session flag and redirects there;
-  `App\Security\ChoosePasswordEnforcer` (kernel.request, priority 0, after the
-  firewall) redirects every request back until the password is saved — for an account
-  with no password, **or** with the flag (a forgotten-password link logs in an account
-  that has one). Saving calls `Security::login($user, 'form_login')`, because the new
-  hash would otherwise read as "user changed" and log them out on the next request.
-- **TRAP — the enforcer returns before touching the token when there is no previous
-  session.** Reading the token wakes the lazy firewall, which marks every response
-  private; `/health` caught it. `App\Tenant\UserTenantResolver` runs on every request
-  too and has the same guard (plus the remember-me cookie, which it must still honour).
-  It lacked one until Symfony 8.1.11 started counting that read: the home page and
-  `/health` went `private, must-revalidate` in production, and only `HomeTest` and
-  `HealthTest` said so. **Anything running on every request must not read the token
-  unconditionally.**
-- « Mot de passe oublié » (`/mot-de-passe-oublie`) answers **the same page whatever
-  the address**, so it does not reveal who has an account — including over its rate
-  limit, which is counted before the account is looked up.
+- **`User` is `EquatableInterface`** on id, email and roles: a session survives a login
+  stamp, not an account renamed or demoted.
+- **TRAP — anything running on every request must not read the token unconditionally.**
+  Reading it wakes the lazy firewall, which marks every response private.
+  `App\Tenant\UserTenantResolver` returns before touching it when there is no previous
+  session. It lacked that guard until Symfony 8.1.11 started counting that read: the home
+  page and `/health` went `private, must-revalidate` in production, and only `HomeTest` and
+  `HealthTest` said so.
+
+### Sessions — in PostgreSQL, with the SSO's ended sessions
+
+**Sessions are stored in the database** (table `sessions`): `framework.session.handler_id`
+is Symfony's `PdoSessionHandler`, declared in `config/services.yaml` on `DATABASE_URL`. On
+the pod's disk, every deployment — which replaces the pods — logged everyone out, and a
+second web replica would not have seen the first one's sessions.
+
+- **Its own PDO connection, not Doctrine's.** The handler keeps a transaction open for the
+  request to lock the session row (`LOCK_TRANSACTIONAL`, the default); on the ORM's
+  connection that transaction would collide with `wrapInTransaction()`.
+- **The Keycloak sessions a back-channel logout ended are in the database too** — pool
+  `cache.oidc_ended_sessions` (`cache.adapter.doctrine_dbal`, table `cache_items`), set as
+  both firewalls' `backchannel_logout.cache`. **They must stay together**: were the sessions
+  in the database and the ended ones on disk, a deployment would forget that a session had
+  ended while the session itself lived on, and log its user back in. Expired rows are
+  ignored on read and stay until `cache:pool:prune`; there is one per Keycloak logout.
+- Both tables come from a migration, and Doctrine's schema listeners describe them, so
+  `doctrine:schema:validate` and `migrations:diff` account for them.
+- **The test environment keeps the mock session storage** (`when@test` in
+  `framework.yaml`): `tests/Security/SessionStorageTest` asserts the wiring, and the
+  back-channel test writes the ended sessions to the database for real.
+- `cache.rate_limiter` stays on the pod's disk, by decision: a deployment resets the
+  counts, which is harmless with one replica.
 
 ### Rate limits — keyed on the address, not the visitor
 
 `config/packages/rate_limiter.yaml`:
 
-- **`forgot_password`**: three reset mails per address per hour.
 - **`declaration_recipient`**: five confirmation mails per address, per association, per
   day. The public form mails whatever address is typed; the sixth submission answers 429
   and files nothing.
@@ -750,10 +786,9 @@ still takes a password, because bootstrapping and `composer reset` cannot wait o
   over the limit.
 - A declaration holds at most `DeclarationDraft::MAX_ACTIONS` (50) lines.
 
-**Per visitor too**, on top of per address: `forgot_password_ip` and `volunteer_link_ip`
-(ten an hour) and `declaration_ip` (twenty anonymous declarations a day), each answered
-like its per-address twin. And `/login` has Symfony's **`login_throttling`**: five failed
-attempts a minute per account and visitor, twenty-five per visitor.
+**Per visitor too**, on top of per address: `volunteer_link_ip` (ten an hour) and
+`declaration_ip` (twenty anonymous declarations a day), each answered like its per-address
+twin. There is no login throttling: nothing here checks a password, Keycloak does.
 
 Per visitor is sound because **`Request::getClientIp()` is the real visitor in
 production**, checked: the Gateway overwrites `X-Forwarded-For` with the client's address
@@ -763,17 +798,18 @@ the chain. If a proxy is ever put in front that appends rather than overwrites, 
 would throttle strangers together, or become spoofable — check again.
 
 The counts live in the `cache.rate_limiter` pool, on disk, so they hold across requests —
-and across tests. A test that submits either form uses
+and across tests. A test that asks for a volunteer link or submits the public form uses
 `App\Tests\Support\ResetsRateLimiters` in `setUp()`.
 
-### Volunteer accounts — one association, a mailed link, no password
+### Volunteer accounts — one association, a mailed link or the SSO, no password
 
 A volunteer logs in to ONE association's space, `/a/{organizationSlug}/…`: « Mon profil »,
 « Mes déclarations », « Mes reçus ». The account is their `Person`, which implements
 `UserInterface` (`ROLE_VOLUNTEER`) on its own firewall, `volunteer` (pattern `^/a/`).
 
 - **Two firewalls, one browser.** `volunteer` sits before `main` with its own provider
-  (`App\Security\VolunteerProvider`, by id, tenant filter suspended — it runs before the
+  (`App\Security\VolunteerProvider`, by id — or by email for the SSO, below — tenant filter
+  suspended: it runs before the
   filter is armed, and in worker mode the EntityManager may still carry the previous
   request's), its own remember-me cookie `REMEMBERME_VOLUNTEER` on path `/a/` (signed with
   the email: a volunteer has no password), and a logout that leaves the back-office session
@@ -793,9 +829,25 @@ A volunteer logs in to ONE association's space, `/a/{organizationSlug}/…`: « 
   the session, and « Mon profil » asks for the name and address once and creates the
   `Person`. Afterwards the profile edits only the distance (one way, home → association)
   and the vehicle; the identity changes through a confirmed declaration, as for anyone.
-- **The emailed URL logs nobody in; a button does**, as for back-office links, and the page
+- **The emailed URL logs nobody in; a button does** — mail scanners fetch every URL in a
+  message before its reader does, and would spend a single-use link — and the page
   sends `Referrer-Policy: no-referrer`. Login is `Security::login()` with
   `App\Security\VolunteerLinkAuthenticator`, which supports no request on its own.
+- **The CDV Ardennes SSO, beside the link** (#65): « Se connecter » offers both. The same
+  Keycloak client as the back office, on the `volunteer` firewall's own `oidc_login`, whose
+  `start_path` and `check_path` are **route names carrying the slug**
+  (`config/routes/security.yaml`): `/a/{slug}/connexion/sso` starts it with Symfony's own
+  controller, and Keycloak brings the volunteer back to `/a/{slug}/connexion/sso/retour` —
+  so the Keycloak client lists `https://<host>/a/*` among its redirect URIs. The provider
+  finds the `Person` **by verified email in the association of that URL**
+  (`PersonRepository::findOneOfByEmail()`, case-insensitive); the same address elsewhere is
+  another Person. **An address with no Person there is not refused**: `UnknownVolunteerException`
+  carries it to `App\Security\VolunteerSsoFailureHandler`, which stores it as proven exactly
+  as a first link does, with the SSO's `given_name` / `family_name`, and sends the volunteer
+  on to « Mon profil », pre-filled. Any other failure goes back to « Se connecter » with a
+  flash. An unverified email is refused as for the back office. An SSO login carries no
+  remember-me; logging out goes through Keycloak's end-session and back to the form
+  (`VolunteerLogoutListener` only redirects a link login).
 - **Logged in, the email is the account's**: shown read-only on the form, and
   `DeclarationSubmitter::submitAs()` ignores what is typed.
 - **Logged in, the form opens pre-filled** (#36): `DeclarationDraft::startingFrom()` puts
@@ -817,7 +869,7 @@ A volunteer logs in to ONE association's space, `/a/{organizationSlug}/…`: « 
 ### Impersonation — « Se connecter en tant que »
 
 A platform super-admin can act as an association's account, from the « Administrateurs »
-list in `/platform`. It is Symfony's `switch_user` on the main firewall, with three things
+list in `/platform`. It is Symfony's `switch_user` on the main firewall, with two things
 added, and each closes a hole the stock feature leaves open:
 
 - **CSRF.** `switch_user` reads `_switch_user` from the query string, a POST body or a
@@ -829,9 +881,6 @@ added, and each closes a hole the stock feature leaves open:
 - **Who.** The firewall's `role` is `App\Security\Voter\ImpersonationVoter::IMPERSONATE`,
   checked against the target: a super-admin, not already impersonating, acting as an account
   attached to an association — never another super-admin, never themselves.
-- **No password on someone's behalf.** `ChoosePasswordEnforcer` ignores a `SwitchUserToken`
-  (an invited account can be looked at), and `access_control` refuses `/mot-de-passe` to
-  `IS_IMPERSONATOR`.
 
 Both forms post to **`/platform`**, the dashboard route, because it is the one platform
 route accepting POST: `platform_user_index` is GET-only and the router answers 405 before
@@ -870,11 +919,11 @@ someone typed, and each was a stored XSS:
 
 **And a field's raw value goes into a `title` attribute.** EasyAdmin's text template prints
 `<span title="{{ field.value }}">` beside the formatted value, so `formatValue()` hides nothing:
-« État » was once a `TextField` on `password` reading « Actif », and every listed account's hash
-sat in the page source, for any admin of the association to read. **No field is bound to
-`password`.** The status reads `User::hasPassword()` through `admin/field/user_status.html.twig`;
-`NoPasswordHashInPagesTest` reads the whole response of both back offices, and refuses such a
-field in any CRUD controller.
+« État » was once a `TextField` on the password reading « Actif », and every listed account's
+hash sat in the page source, for any admin of the association to read. There are no passwords
+any more (#65), but the rule stands for anything not meant to be read: bind a field to a
+derived value, through its own template — as « État » reads `User::hasLoggedIn()` through
+`admin/field/user_status.html.twig`.
 
 `tests/Controller/Admin/NoRawUserTextTest` seeds one association with a marker tag in every
 free-text field and walks every `/admin` page and flash. **A new page under `/admin` goes in
@@ -917,8 +966,8 @@ the test enforces the last two.
   `Listener/` for their guards and cascades
 - `src/Repository/` — Doctrine repositories
 - `src/Controller/` — invokable controllers; `Admin/` and `Platform/` hold the two
-  EasyAdmin dashboards, `Public/` the anonymous volunteer pages, `Security/` login
-  links and passwords
+  EasyAdmin dashboards, `Public/` the anonymous volunteer pages, `Security/` the SSO's
+  back-channel logout
 - `src/Form/` — form types and the DTOs they bind to
 - `src/Declaration/` — the declaration use cases (`DeclarationSubmitter`,
   `DeclarationConfirmer`, `DeclarationDecider`) and their exceptions
@@ -926,12 +975,13 @@ the test enforces the last two.
   `Ledger`, `LedgerSummary`, `PcgAccount`)
 - `src/Receipt/` — the CERFA: the yearly run, eligibility, numbering, PDF and storage
 - `src/Organization/` — organization-level services (`DefaultTasks`, `SignatureFactory`)
-- `src/User/` — back-office account services (`OwnerAssigner`, `LoginLinkMailer`)
+- `src/User/` — back-office account services (`OwnerAssigner`, `InvitationMailer`)
 - `src/Volunteer/` — volunteer accounts (`CurrentVolunteer`, `VolunteerLink`,
   `VolunteerLogin`, `VolunteerLinkMailer`); their pages are in `src/Controller/Volunteer/`
 - `src/Tenant/` — tenant contract, resolvers, context, request listener
 - `src/Doctrine/Filter/` — the tenant SQL filter; `src/Doctrine/Type/` — DBAL types
-- `src/Security/` — roles, voters, the CSP and action-token listeners
+- `src/Security/` — roles, voters, the SSO's user providers and listeners, the CSP and
+  action-token listeners; `Exception/` the SSO's refusals
 - `src/Validator/` — constraints that need a service (`FiscalYearDoesNotOverlap`,
   `OneOwnerPerOrganization`)
 - `src/Twig/` — the `euros`/`hours` filters, `csp_nonce()`, `admin_action_token()`
@@ -968,16 +1018,23 @@ each linking to its declaration form.
 - **Screenshots are static**, `assets/images/landing/*.webp`: captured from the dev
   fixtures (fake names) at 1280 × 800 in the light theme, converted with Pillow. They go
   stale when the screens change; retake them the same way rather than editing them.
-- **Logging in lands on `/espace`, not `/`.** `form_login`'s `default_target_path` is
+- **Logging in lands on `/espace`, not `/`.** The SSO's `default_target_path` is
   `backoffice` (`App\Controller\BackofficeController`), the one place that sends a
-  super-admin to `/platform` and anyone else to `/admin`. Saving a chosen password and
-  the home page's « Espace administrateur » link go through the same route.
+  super-admin to `/platform` and anyone else to `/admin`. The invitation mail and the home
+  page's « Espace administrateur » link go through the same route.
 
 ## The public demo (#62)
 
 `/demo` (`App\Controller\DemoController`) prints a shared back-office login
 (`benevolat@cvvfcm.fr` / `demo1234!`, constants on `App\Demo\DemoAssociation`), links to the
-demo's public form, and warns that **everything typed there is seen by every visitor**. Linked
+demo's public form, and warns that **everything typed there is seen by every visitor**.
+
+- **That login is a CDV Ardennes account, shared, by decision** (#65): the back office logs in
+  through the SSO only, so the demo's admin is a Keycloak account whose password is public.
+  Nothing here stores or checks it, and the nightly reset cannot put it back: **a visitor who
+  changes it in Keycloak locks the demo out until someone restores it there.** The page's
+  button starts the SSO with `?autre-compte=1`, or a visitor already logged in to CDV Ardennes
+  would come back as themselves and be refused. Linked
 from the home hero, the site nav and footer; indexable, in the sitemap and `llms.txt`.
 
 - **Which association is the demo is a deployment fact**: `DEMO_ORGANIZATION_SLUG` (default
@@ -987,15 +1044,16 @@ from the home hero, the site nav and footer; indexable, in the sitemap and `llms
 - **The demo sends no mail, to anyone.** Its login is public, so an invitation, a
   declaration's confirmation or a receipt would mail any address a visitor typed, from our
   verified sender. Every mailer asks `DemoAssociation::is()` first (`DeclarationNotifier`,
-  `DeclarationConfirmationMailer`, `LoginLinkMailer`, `VolunteerLinkMailer`, `ReceiptMailer`).
+  `DeclarationConfirmationMailer`, `InvitationMailer`, `VolunteerLinkMailer`, `ReceiptMailer`).
   **A new mailer must ask too.** Consequences: `DeclarationSubmitter::submit()` confirms a demo
   declaration as it is filed (`confirmBySubmission()`, as for a logged-in volunteer), and the
-  volunteer space — mailed links only — is closed there (`volunteer/demo_closed.html.twig`, no
-  « Se connecter » in the header). Receipts are still issued; they are downloaded, not mailed.
+  volunteer space offers the **CDV Ardennes SSO alone** there: « Se connecter » renders no link
+  form and handles no POST (`RequestLinkController`). Receipts are still issued; they are
+  downloaded, not mailed.
 - **`app:demo:reset` creates it, and puts it back**: `App\Demo\DemoReset`, one code path for
   both. A **full restore**: receipts (rows and PDFs), volunteers with their declarations,
   exercices, activities, tasks and every account but the demo's are deleted, the identity and
-  the owner's password restored, and a sample seeded (dates relative to today, one declaration
+  the owner restored, and a sample seeded (dates relative to today, one declaration
   in each state). The association **row is kept**: its id is in every receipt key and its
   counter never hands a number out twice. Built from entities and the use cases, **never from
   the Foundry factories**, which the production image does not have — hence
@@ -1058,7 +1116,7 @@ Copilot).
 
 ## The public declaration form
 
-`/a/{organizationSlug}/declaration`, anonymous, built on Symfony 8.1's native
+`/a/{organizationSlug}/declaration`, anonymous, built on Symfony's native
 **`FormFlow`** (`Symfony\Component\Form\Flow`). Three things about it decide the
 design, and getting any of them wrong fails quietly:
 
@@ -1323,23 +1381,24 @@ Run `bin/console` and `composer` **inside the php container** (`make cli`, or
 migrations on container start.
 
 App served at `https://localhost`. `composer reset` (so `make reset`) leaves the demo
-association (`/demo`, see *The public demo*) and three logins: **`admin@example.com` / `!ChangeMe!`** — **the owner of CVVFCM**, created by
-the reset script itself through `app:user:create`, so it lands in `/admin` where the
-features are and can delete other admins (the fixtures deliberately create no owner,
-which is what lets the command make this one the owner) — plus the
-fixture accounts `super-admin@benevolio.test` (the platform, `/platform`) and
-`admin@cvvfcm.test`, whose password is in
-`App\Factory\UserFactory::DEFAULT_PASSWORD`. The association's public form is at
+association (`/demo`, see *The public demo*) and three accounts: **`admin@example.com`** —
+**the owner of CVVFCM**, created by the reset script itself through `app:user:create`, so it
+lands in `/admin` where the features are and can delete other admins (the fixtures
+deliberately create no owner, which is what lets the command make this one the owner) —
+plus the fixture accounts `super-admin@benevolio.test` (the platform, `/platform`) and
+`admin@cvvfcm.test`. The association's public form is at
 `/a/cvvfcm/declaration`.
 
-**Password rules are deliberately weak**, and this applies in production too:
-minimum `User::PASSWORD_MIN_LENGTH` (8) characters, and nothing else — on
-« Choisissez votre mot de passe » as in the command.
-There is no `Assert\NotCompromisedPassword`: it calls haveibeenpwned on every write, so
-the account commands would need network egress and a well-known development password
-could not be used. Adding it means adding
-`not_compromised_password: false` for the test environment at the same time; see
-`config/packages/validator.yaml`.
+**Logging in, in development, goes through a mock SSO** — `mock-oidc` in
+`compose.override.yaml`, navikt/mock-oauth2-server, at `http://localhost:8180/default`. Its
+login form takes any address and vouches for it: type `admin@example.com` and you are
+CVVFCM's owner. An address containing `+unverified` comes back unverified, to see the
+refusal. It runs in the `php` container's network, so the issuer is
+`http://localhost:8180/default` for the browser and for PHP alike — the issuer is taken from
+the Host header and must match on both sides, and curl resolves `*.localhost` to the
+loopback itself, so a separate host name cannot work. Recreate it after recreating `php`.
+The defaults pointing at it are in `config/packages/oidc.yaml`; the test environment has its
+own fake provider, see *Testing*.
 
 **Mail sent in development is caught by Mailpit at `http://localhost:8025`** —
 nothing leaves the machine. It is declared in `compose.override.yaml`, which is
@@ -1370,7 +1429,8 @@ moving tag.
 **organization** secrets shared with the other repos — `OCI_*`, `OKE_KUBECONFIG`,
 `CLOUDFLARE_API_TOKEN`, and `SCW_ACCESS_KEY` / `SCW_SECRET_KEY` for Object Storage,
 which cvvfcm-v4 already uses under those names. Application ones belong to this
-repo's **`prod` environment** — `APP_SECRET`, `MAILER_DSN`, `RESTIC_PASSWORD`. Never
+repo's **`prod` environment** — `APP_SECRET`, `MAILER_DSN`, `RESTIC_PASSWORD`,
+`OIDC_CLIENT_SECRET`. Never
 move an application secret up to the organization: it would hand every other repo
 the keys to this database.
 
@@ -1380,6 +1440,18 @@ they are not.** `app.s3Endpoint` / `s3Region` / `s3Bucket` land in the ConfigMap
 Scaleway organization secrets. They are `required` because the defaults are the
 development ones and an unset key would not fail — see *S3 configuration*. The bucket
 must already exist; nothing in the chart creates it.
+
+**The SSO is chart-configured, and refuses to render when it is not.** `app.oidcIssuer`
+(default `https://coupee.cdv-ardennes.fr/realms/coupee`, refused unless `https://`) and
+`app.oidcClientId` (`benevolio`) land in the ConfigMap, `secrets.oidcClientSecret` in the
+Secret, and CD fills it from `OIDC_CLIENT_SECRET`. Required for the S3 reason: the defaults
+in `config/packages/oidc.yaml` are the development mock's. **The Keycloak client** has to
+list, for `https://<host>`: redirect URIs `/oidc/callback` and `/a/*` (the volunteer callback
+carries the association's slug), post-logout redirect URIs `+`, and back-channel logout URL
+`/oidc/backchannel-logout` with « session required » on. **The realm must verify emails**:
+a login with an unverified address is refused, so without « Verify email » nobody who
+self-registered could ever log in. **The demo's login** (`DemoAssociation::ADMIN_EMAIL`) has to
+exist in the realm, email verified, with the password `/demo` prints — see *The public demo*.
 
 The chart ships **its own Gotenberg** (`gotenberg.enabled`, ClusterIP only —
 it renders whatever HTML it is handed, so it must never be exposed).
@@ -1448,11 +1520,12 @@ and dropped there. The template refuses an empty value and refuses a
 `Name <addr>` form.
 
 **The access log redacts the URLs that are credentials** (`log` block of the Caddyfile):
-the `hash` of a back-office login link and the `_hash` of a volunteer's (one pattern
-catches both), and the token of a declaration's confirmation link — in the
-request URI and in the `Referer` header, where the same URL reappears on the next request.
-Anyone able to read the pod's log could otherwise replay an invitation nobody had opened
-yet. A new link that authenticates by its URL needs adding to that regexp.
+the `_hash` of a volunteer's login link, the token of a declaration's confirmation link,
+and the SSO's `code` and `state` — in the request URI and in the `Referer` header, where the
+same URL reappears on the next request — and the `id_token_hint` of the logout redirect to
+Keycloak, in the `Location` response header (an ID token carries the email). Anyone able to
+read the pod's log could otherwise replay a link nobody had opened yet. A new URL that
+authenticates, or carries a token, needs adding to that regexp.
 
 **Kubernetes probes `/health`** (`App\Controller\HealthController`), not `/`, which
 queries the database. The endpoint **does not touch the database** — the same URL
@@ -1480,12 +1553,10 @@ kubectl -n benevolio exec -it deploy/benevolio-web -- \
 
 `app:organization:create` is the **third** creation path for an `Organization`, so
 it calls `DefaultTasks::createFor()` explicitly — see the warning under *Tasks are
-rows, not code*. `app:user:create` reads the password from a hidden prompt, or from
-`--password` for scripts that cannot answer one — `composer reset` uses it to seed
-the development account. **`--password` puts a live credential in shell history
-and in `ps`**, so it is for throwaway accounts; use the prompt for anything real.
-The first account created for an association this way becomes its owner, who can
-then invite the others from « Administrateurs » without anyone touching a password.
+rows, not code*. `app:user:create` takes the email and asks for nothing — no password, no
+mail: its holder logs in at `/espace` through the SSO, with a verified CDV Ardennes account
+under that address. The first account created for an association this way becomes its
+owner, who can then invite the others from « Administrateurs ».
 
 ## Conventions
 
@@ -1671,8 +1742,10 @@ Harness traps:
 
 Both are handled once, in `tests/Support/`: **`ReloadsEntities`** (`reload()`,
 `findOne()`, `findAllOf()` — every read clears the EntityManager and switches the
-filter off), **`LogsInAdmins`**, **`ReadsAdminPages`** (page text, detail URLs, the
-tokens buttons post) and **`WalksDeclarationFlow`** (the public form, step by step).
+filter off), **`LogsInAdmins`** (`loginUser()`, no SSO round trip — for tests about
+something else), **`LogsInThroughSso`** (the real SSO flow, start to callback),
+**`ReadsAdminPages`** (page text, detail URLs, the tokens buttons post) and
+**`WalksDeclarationFlow`** (the public form, step by step).
 Use them rather than writing a private copy.
 For factories: `PersonFactory::for()`, and `DeclarationActionFactory::withWaivedTravel()`
 / `onFoot()` for the two shapes of line most tests need.
@@ -1691,6 +1764,17 @@ To test what happens when Gotenberg goes down part-way, `App\Tests\Support\Faili
 swaps in a client that renders N documents and then cannot connect. `GotenbergClient` is
 public **in the test environment only** (`when@test` in `services.yaml`) for that: the
 container otherwise inlines it where nothing can replace it.
+
+**The SSO in tests is `App\Tests\Support\FakeOidcProvider`**, the callback of the
+MockHttpClient both firewalls reach the provider through (`oidc.http_client`, swapped in
+`config/packages/oidc.yaml` under `when@test`). It serves the discovery document, the keys
+and the token endpoint, and **signs real RS256 tokens**, so Symfony's own checks all run —
+signature, issuer, audience, nonce, PKCE. `issueCode()` binds claims to a code, and
+`logoutToken()` mints a back-channel logout token. Its state is **static**, because the test
+client reboots the kernel between the start and the callback; `reset()` it in `setUp()`.
+
+**Since Symfony 8.2, `assertEmailCount()` and `getMailerMessages()` count every request the
+test client made**, not only the last one. Count cumulatively.
 
 Run `make reset-test` once, then `make test`.
 

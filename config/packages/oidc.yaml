@@ -1,0 +1,37 @@
+# The CDV Ardennes SSO: one Keycloak client, `benevolio`, that both firewalls log in
+# through — see config/packages/security.yaml and AGENTS.md, "Logging in".
+#
+# The defaults are the development ones, pointing at the mock OIDC server that
+# compose.override.yaml runs. They live here rather than in `.env` for the reason the S3
+# ones do (config/packages/flysystem.yaml): `.env` is tracked, and a value there is
+# configuration pretending to be a setting. Production gets all three from the Helm chart,
+# which refuses to render without them: an unset issuer would otherwise send every login
+# to a mock on localhost.
+parameters:
+    env(OIDC_ISSUER): 'http://localhost:8180/default'
+    env(OIDC_CLIENT_ID): 'benevolio'
+    # The mock does not check it; Keycloak does.
+    env(OIDC_CLIENT_SECRET): 'benevolio-dev-secret'
+
+services:
+    # Every call the two firewalls make to the provider — discovery, keys, token endpoint —
+    # goes through this client, so the tests can stand a fake provider in for it
+    # (tests/Support/FakeOidcProvider).
+    oidc.http_client:
+        alias: http_client
+
+when@test:
+    parameters:
+        env(OIDC_ISSUER): 'https://sso.benevolio.test/default'
+        env(OIDC_CLIENT_ID): 'benevolio'
+        env(OIDC_CLIENT_SECRET): 'test-secret'
+
+    services:
+        oidc.http_client:
+            class: Symfony\Component\HttpClient\MockHttpClient
+            arguments:
+                - '@App\Tests\Support\FakeOidcProvider'
+                - 'https://sso.benevolio.test'
+
+        App\Tests\Support\FakeOidcProvider:
+            public: true

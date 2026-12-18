@@ -13,7 +13,8 @@ use Zenstruck\Foundry\Test\ResetDatabase;
 use function sprintf;
 
 /**
- * The login page and the theme switcher it carries.
+ * The login page — where a refused SSO login lands — and the theme switcher it carries.
+ * What it says on a refusal is tested in tests/Security/BackofficeSsoLoginTest.
  *
  * Styling itself is not assertable here — that is what the browser pass in the plan
  * is for. What is assertable is the contract the CSS and the controller depend on:
@@ -25,35 +26,21 @@ final class LoginPageTest extends WebTestCase
     use Factories;
     use ResetDatabase;
 
+    /**
+     * Reached without an error, it is one button: the SSO's start. Nothing to type here.
+     */
     #[Test]
-    public function it_renders_anonymously(): void
+    public function it_renders_anonymously_with_the_sso_button_only(): void
     {
         $client = self::createClient();
 
         $crawler = $client->request('GET', '/login');
 
         self::assertResponseIsSuccessful();
-        self::assertCount(1, $crawler->filter('form[action="/login"]'));
-        self::assertCount(1, $crawler->filter('input[name="_username"]'));
-        self::assertCount(1, $crawler->filter('input[name="_password"]'));
-        self::assertCount(1, $crawler->filter('input[name="_csrf_token"]'));
-    }
-
-    /**
-     * The login token is stateless, checked by Symfony's SameOriginCsrfTokenManager. Once a
-     * session has passed a form with the double-submit cookie, every later stateless form
-     * must send one too — and only csrf_protection_controller.js sets it, a Stimulus
-     * controller loaded where an element asks for it. Without the attribute, logging in
-     * after the public form or any back-office form answered « Jeton CSRF invalide ».
-     */
-    #[Test]
-    public function the_token_field_loads_the_double_submit_script(): void
-    {
-        $client = self::createClient();
-
-        $crawler = $client->request('GET', '/login');
-
-        self::assertCount(1, $crawler->filter('input[name="_csrf_token"][data-controller="csrf-protection"]'));
+        self::assertCount(0, $crawler->filter('form'));
+        self::assertCount(0, $crawler->filter('input'));
+        self::assertSame('/oidc/start', $crawler->selectLink('Se connecter avec CDV Ardennes')->attr('href'));
+        self::assertCount(0, $crawler->filter('.login__error'));
     }
 
     /**
@@ -69,9 +56,8 @@ final class LoginPageTest extends WebTestCase
 
         self::assertCount(1, $crawler->filter('main.login'));
         self::assertCount(1, $crawler->filter('.login__card'));
-        // Reused rather than reinvented: the same controls as the volunteer form.
-        self::assertCount(2, $crawler->filter('form input.input'));
-        self::assertCount(1, $crawler->filter('button.button'));
+        self::assertCount(1, $crawler->filter('.login__form'));
+        self::assertCount(1, $crawler->filter('a.button.login__submit'));
     }
 
     /**

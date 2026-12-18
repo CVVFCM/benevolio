@@ -1,19 +1,16 @@
 framework:
     cache:
-        # Unique name of your app: used to compute stable namespaces for cache keys.
-        #prefix_seed: your_vendor_name/app_name
+        # The "app" cache stores to the filesystem by default: the pod's disk, gone at the next
+        # deployment. Fine for what can be rebuilt; not for the pool below.
 
-        # The "app" cache stores to the filesystem by default.
-        # The data in this cache should persist between deploys.
-        # Other options include:
-
-        # Redis
-        #app: cache.adapter.redis
-        #default_redis_provider: redis://localhost
-
-        # APCu (not recommended with heavy random-write workloads as memory fragmentation can cause perf issues)
-        #app: cache.adapter.apcu
-
-        # Namespaced pools use the above "app" backend by default
-        #pools:
-            #my.dedicated.cache: null
+        pools:
+            # The Keycloak sessions a back-channel logout ended (see config/packages/security.yaml
+            # and App\Controller\Security\OidcBackChannelLogoutController). In PostgreSQL, table
+            # `cache_items`, beside the sessions themselves (config/packages/framework.yaml): on the
+            # pod's disk, a deployment would forget that a session had ended while the session
+            # itself, in the database, lived on — and the user would be logged back in.
+            #
+            # Expired rows are ignored on read and stay until `cache:pool:prune`; there is one
+            # per Keycloak logout, so nobody needs to run it.
+            cache.oidc_ended_sessions:
+                adapter: cache.adapter.doctrine_dbal

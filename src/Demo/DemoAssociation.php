@@ -19,7 +19,7 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
  * - **no mail leaves for it**, whoever would receive it — every mailer asks is() first. Its
  *   login is public, so otherwise our verified sender would mail any address a visitor typed;
  * - so **a declaration filed there is confirmed at once**, there being no link to click, and
- *   the volunteer space, which logs in by a mailed link only, is closed.
+ *   the volunteer space offers the CDV Ardennes SSO only, never the mailed link.
  */
 final readonly class DemoAssociation
 {
@@ -27,6 +27,11 @@ final readonly class DemoAssociation
 
     /**
      * The demo's back-office login, printed on /demo for anyone to use. Given by #62.
+     *
+     * Since #65 it is a **CDV Ardennes account** — everyone logs in through the SSO — shared
+     * by decision: the password is Keycloak's, nothing here stores or checks it, and the
+     * nightly reset cannot put it back. A visitor who changes it in Keycloak locks the demo
+     * out until someone restores it there.
      *
      * The address is the platform's own sender. It receives nothing from here: the demo
      * sends no mail at all.

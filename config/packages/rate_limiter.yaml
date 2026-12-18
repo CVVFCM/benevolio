@@ -6,12 +6,6 @@
 # limits (and login throttling, which is per IP too) wait until that is checked.
 framework:
     rate_limiter:
-        # « Mot de passe oublié »: how many reset mails one address can be sent. Over
-        # the limit the same neutral page is shown and nothing is mailed.
-        forgot_password:
-            policy: fixed_window
-            limit: 3
-            interval: '1 hour'
         # The public form mails whatever address is typed. This caps how many
         # confirmation mails one address can receive from one association in a day.
         declaration_recipient:
@@ -19,7 +13,7 @@ framework:
             limit: 5
             interval: '1 day'
         # Volunteer login links: three per address, per association, per hour. Keyed on
-        # the address for the reason forgot_password is — see AGENTS.md, Rate limits.
+        # the address — see AGENTS.md, Rate limits.
         volunteer_link:
             policy: fixed_window
             limit: 3
@@ -28,10 +22,6 @@ framework:
         # Per visitor, on top of the per-address limits above: one machine must not mail,
         # or file for, many addresses. Production sees the real visitor address — the
         # Gateway overwrites X-Forwarded-For, and it is a trusted proxy — see AGENTS.md.
-        forgot_password_ip:
-            policy: fixed_window
-            limit: 10
-            interval: '1 hour'
         volunteer_link_ip:
             policy: fixed_window
             limit: 10

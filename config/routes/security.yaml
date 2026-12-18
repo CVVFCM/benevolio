@@ -1,3 +1,21 @@
-_security_logout:
-    resource: security.route_loader.logout
+# Symfony's security routes: the logout paths, and the SSO's own for the main firewall —
+# /oidc/start, /oidc/callback and both firewalls' back-channel logout paths.
+_security:
+    resource: security.route_loader
     type: service
+
+# The volunteer firewall's SSO, under each association's prefix. The firewall names them as
+# route names, so the loader above declares nothing for them.
+#
+# The start route runs Symfony's own controller, told which firewall's login to start.
+volunteer_sso_start:
+    path: /a/{organizationSlug}/connexion/sso
+    methods: [GET]
+    defaults:
+        _controller: security.authenticator.oidc_login.start_controller
+        firewallName: volunteer
+
+# Keycloak redirects back here, and the firewall answers it: no controller is ever reached.
+volunteer_sso_check:
+    path: /a/{organizationSlug}/connexion/sso/retour
+    methods: [GET, POST]

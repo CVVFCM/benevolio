@@ -7,8 +7,8 @@ namespace App\Factory;
 use App\Entity\Organization;
 use App\Entity\User;
 use App\Security\Role;
-use ReflectionProperty;
-use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
+use DateTimeImmutable;
+use Zenstruck\Foundry\Object\Instantiator;
 use Zenstruck\Foundry\Persistence\PersistentObjectFactory;
 
 /**
@@ -16,19 +16,6 @@ use Zenstruck\Foundry\Persistence\PersistentObjectFactory;
  */
 final class UserFactory extends PersistentObjectFactory
 {
-    /**
-     * The password every generated account gets, unless overridden. Fine for
-     * fixtures and tests; production accounts are created through the platform
-     * backoffice.
-     */
-    public const string DEFAULT_PASSWORD = 'benevolio-dev-password';
-
-    public function __construct(
-        private readonly UserPasswordHasherInterface $passwordHasher,
-    ) {
-        parent::__construct();
-    }
-
     public static function class(): string
     {
         return User::class;
@@ -59,20 +46,11 @@ final class UserFactory extends PersistentObjectFactory
     }
 
     /**
-     * An account created but whose holder has not chosen a password yet:
-     * « Invitation en attente ».
-     *
-     * Through reflection because nothing in the application ever clears a password,
-     * so User has no method for it — and should not grow one for a test's sake.
-     * Registered after initialize()'s default password, so it runs after it.
+     * An account whose holder has never logged in: « Invitation en attente ».
      */
     public function invited(): self
     {
-        return $this->afterInstantiate(
-            static function (User $user): void {
-                new ReflectionProperty(User::class, 'password')->setValue($user, null);
-            },
-        );
+        return $this->with(['lastLoginAt' => null]);
     }
 
     /**
@@ -87,15 +65,6 @@ final class UserFactory extends PersistentObjectFactory
         ]);
     }
 
-    public function withPassword(string $plainPassword): self
-    {
-        return $this->afterInstantiate(
-            function (User $user) use ($plainPassword): void {
-                $user->setPassword($this->passwordHasher->hashPassword($user, $plainPassword));
-            },
-        );
-    }
-
     /**
      * @return array<string, mixed>
      */
@@ -108,11 +77,17 @@ final class UserFactory extends PersistentObjectFactory
             'email' => self::faker()->unique()->safeEmail(),
             'roles' => [Role::ADMIN->value],
             'organization' => OrganizationFactory::new(),
+            // Active by default: most tests want an account in use, not an invitation.
+            'lastLoginAt' => new DateTimeImmutable('-1 day'),
         ];
     }
 
+    /**
+     * `lastLoginAt` is written by a login only (User::recordLogin()), so it has no setter;
+     * the factory sets it directly, including to null for invited().
+     */
     protected function initialize(): static
     {
-        return $this->withPassword(self::DEFAULT_PASSWORD);
+        return $this->instantiateWith(Instantiator::withConstructor()->alwaysForce('lastLoginAt'));
     }
 }

@@ -31,7 +31,6 @@ use App\Tests\Support\ReloadsEntities;
 use League\Flysystem\UnableToReadFile;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
-use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 use Zenstruck\Foundry\Test\Factories;
 use Zenstruck\Foundry\Test\ResetDatabase;
 
@@ -69,7 +68,6 @@ final class DemoResetTest extends KernelTestCase
         $owner = $this->findOne(User::class, ['email' => DemoAssociation::ADMIN_EMAIL]);
         self::assertSame($organization->getId()->toRfc4122(), $owner->getOrganization()?->getId()->toRfc4122());
         self::assertTrue($owner->hasRole(Role::OWNER));
-        self::assertTrue($this->passwordHasher()->isPasswordValid($owner, DemoAssociation::ADMIN_PASSWORD));
 
         self::assertSame($this->sortedDefaultTasks(), $this->taskNames($organization));
         self::assertCount(4, $this->findAllOf(Activity::class, ['organization' => $organization]));
@@ -100,8 +98,6 @@ final class DemoResetTest extends KernelTestCase
 
         // What anyone holding the public login can do.
         $organization->setName('Escroquerie')->setListedOnHomepage(true);
-        $owner = $this->findOne(User::class, ['email' => DemoAssociation::ADMIN_EMAIL]);
-        $owner->setPassword($this->passwordHasher()->hashPassword($owner, 'locked-you-out'));
         $this->entityManager()->flush();
         UserFactory::new()->admin($organization)->invited()->create(['email' => 'invited@example.test']);
         $person = PersonFactory::new()->for($organization)->create();
@@ -125,7 +121,6 @@ final class DemoResetTest extends KernelTestCase
 
         self::assertNull($this->findOneOrNull(User::class, ['email' => 'invited@example.test']));
         $owner = $this->findOne(User::class, ['email' => DemoAssociation::ADMIN_EMAIL]);
-        self::assertTrue($this->passwordHasher()->isPasswordValid($owner, DemoAssociation::ADMIN_PASSWORD));
         self::assertTrue($owner->isOwner());
 
         self::assertCount(0, $this->findAllOf(Receipt::class, ['organization' => $organization]));
@@ -207,11 +202,6 @@ final class DemoResetTest extends KernelTestCase
         sort($names);
 
         return $names;
-    }
-
-    private function passwordHasher(): UserPasswordHasherInterface
-    {
-        return self::getContainer()->get(UserPasswordHasherInterface::class);
     }
 
     /**
