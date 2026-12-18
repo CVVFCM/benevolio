@@ -11,6 +11,7 @@ use App\Factory\UserFactory;
 use App\Tests\Support\FakeOidcProvider;
 use App\Tests\Support\LogsInThroughSso;
 use App\ValueObject\Email;
+use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -60,6 +61,8 @@ final class OidcBackChannelLogoutTest extends WebTestCase
         $this->client->request(Request::METHOD_POST, '/oidc/backchannel-logout', ['logout_token' => FakeOidcProvider::logoutToken('kc-session')]);
         self::assertResponseIsSuccessful();
         self::assertResponseHeaderSame('Cache-Control', 'no-cache, no-store, private');
+        // In the database, beside the sessions: a deployment must not forget it.
+        self::assertGreaterThan(0, self::getContainer()->get(Connection::class)->fetchOne('SELECT COUNT(*) FROM cache_items'));
         foreach ($browser as $cookie) {
             $this->client->getCookieJar()->set($cookie);
         }

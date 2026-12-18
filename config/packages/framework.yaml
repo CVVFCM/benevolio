@@ -9,7 +9,13 @@ framework:
     set_content_language_from_locale: true
 
     # Note that the session will be started ONLY if you read or write from it.
-    session: true
+    #
+    # In PostgreSQL, table `sessions` (App\…\PdoSessionHandler in config/services.yaml): a
+    # session survives a deployment, which replaces every pod and its disk, and is shared if
+    # the web pods are ever more than one. The SSO's ended sessions live beside them in the
+    # same database (config/packages/cache.yaml), so the two can never disagree.
+    session:
+        handler_id: Symfony\Component\HttpFoundation\Session\Storage\Handler\PdoSessionHandler
 
     #esi: true
     #fragments: true

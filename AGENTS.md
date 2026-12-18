@@ -726,8 +726,8 @@ same way.
   both firewalls' `OidcBackChannelLogout` services (by service id). The built-in
   `/oidc/backchannel-logout/{main,volunteer}` routes exist and are registered nowhere.
   `App\Security\EndSessionOnSsoLogout` then invalidates the whole session. The ended
-  sessions live in `cache.security` (`cache.app`: the pod's disk, like the sessions);
-  **with more than one web replica, both must move to shared storage**.
+  sessions live in the pool `cache.oidc_ended_sessions`, **in PostgreSQL beside the
+  sessions** — see *Sessions*.
 - **No remember-me on `main`**: the SSO logs a returning admin back in. Hence
   `App\Tenant\UserTenantResolver`'s guard is the session cookie alone.
 - **Owner.** The first account of an association is its owner: `Role::OWNER`, with
@@ -749,6 +749,30 @@ same way.
   session. It lacked that guard until Symfony 8.1.11 started counting that read: the home
   page and `/health` went `private, must-revalidate` in production, and only `HomeTest` and
   `HealthTest` said so.
+
+### Sessions — in PostgreSQL, with the SSO's ended sessions
+
+**Sessions are stored in the database** (table `sessions`): `framework.session.handler_id`
+is Symfony's `PdoSessionHandler`, declared in `config/services.yaml` on `DATABASE_URL`. On
+the pod's disk, every deployment — which replaces the pods — logged everyone out, and a
+second web replica would not have seen the first one's sessions.
+
+- **Its own PDO connection, not Doctrine's.** The handler keeps a transaction open for the
+  request to lock the session row (`LOCK_TRANSACTIONAL`, the default); on the ORM's
+  connection that transaction would collide with `wrapInTransaction()`.
+- **The Keycloak sessions a back-channel logout ended are in the database too** — pool
+  `cache.oidc_ended_sessions` (`cache.adapter.doctrine_dbal`, table `cache_items`), set as
+  both firewalls' `backchannel_logout.cache`. **They must stay together**: were the sessions
+  in the database and the ended ones on disk, a deployment would forget that a session had
+  ended while the session itself lived on, and log its user back in. Expired rows are
+  ignored on read and stay until `cache:pool:prune`; there is one per Keycloak logout.
+- Both tables come from a migration, and Doctrine's schema listeners describe them, so
+  `doctrine:schema:validate` and `migrations:diff` account for them.
+- **The test environment keeps the mock session storage** (`when@test` in
+  `framework.yaml`): `tests/Security/SessionStorageTest` asserts the wiring, and the
+  back-channel test writes the ended sessions to the database for real.
+- `cache.rate_limiter` stays on the pod's disk, by decision: a deployment resets the
+  counts, which is harmless with one replica.
 
 ### Rate limits — keyed on the address, not the visitor
 

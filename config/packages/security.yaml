@@ -58,6 +58,8 @@ security:
                 # is the one URL it knows, and hands each logout token to both firewalls.
                 backchannel_logout:
                     path: /oidc/backchannel-logout/volunteer
+                    # In the database, beside the sessions: config/packages/cache.yaml.
+                    cache: cache.oidc_ended_sessions
             # Not the SSO's: the « Se connecter » page offers both ways.
             entry_point: App\Security\VolunteerEntryPoint
             remember_me:
@@ -109,6 +111,8 @@ security:
                 # See the volunteer firewall: Keycloak knows /oidc/backchannel-logout only.
                 backchannel_logout:
                     path: /oidc/backchannel-logout/main
+                    # In the database, beside the sessions: config/packages/cache.yaml.
+                    cache: cache.oidc_ended_sessions
             # A super-admin may act as an association's account, to see what they see.
             # The role is a voter attribute, not a role: App\Security\Voter\ImpersonationVoter
             # decides per target (association accounts only, never a super-admin).

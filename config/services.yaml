@@ -71,6 +71,15 @@ services:
     # add more service definitions when explicit configuration is needed
     # please note that last definitions always *replace* previous ones
 
+    # Sessions in PostgreSQL — see config/packages/framework.yaml. Its own PDO connection,
+    # deliberately not Doctrine's: the handler holds a transaction open for the request to lock
+    # the session row, which would collide with the ORM's own transactions on one connection.
+    # The table is created by a migration; Doctrine's schema listener knows it, so
+    # doctrine:schema:validate and migrations:diff account for it.
+    Symfony\Component\HttpFoundation\Session\Storage\Handler\PdoSessionHandler:
+        arguments:
+            - '%env(resolve:DATABASE_URL)%'
+
 when@test:
     services:
         # Public in tests only, so one can stand a failing Gotenberg in for it: the
