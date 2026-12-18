@@ -317,8 +317,9 @@ final class DeclarationFlowTest extends WebTestCase
         $this->client->submitForm('Confirmer ma déclaration');
         self::assertResponseRedirects();
 
-        $entityManager->clear();
-        $people = $entityManager->getRepository(Person::class)->findAll();
+        // A fresh one: the manager fetched before the request was reset with the kernel,
+        // and its repositories still read through the previous identity map.
+        $people = $this->freshEntityManager()->getRepository(Person::class)->findAll();
         self::assertCount(1, $people);
         self::assertSame('Quelqu\'un D\'autre', $people[0]->getFullName());
         self::assertSame('quai de la Fosse', $people[0]->getAddress()->street);
@@ -372,7 +373,8 @@ final class DeclarationFlowTest extends WebTestCase
 
         self::assertResponseStatusCodeSame(Response::HTTP_TOO_MANY_REQUESTS);
         $this->assertPageContainsText('Trop de déclarations pour cette adresse');
-        self::assertEmailCount(0);
+        // The count covers every request of the client: the five sent, and nothing since.
+        self::assertEmailCount(5);
         self::assertCount(5, $this->freshEntityManager()->getRepository(Declaration::class)->findAll());
 
         // Another address is not affected.

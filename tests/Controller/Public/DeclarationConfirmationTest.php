@@ -129,12 +129,14 @@ final class DeclarationConfirmationTest extends WebTestCase
         self::assertEmailCount(1);
         self::assertEmailAddressContains(self::firstEmail(), 'To', $this->reloadDeclaration()->getPerson()->getEmail()->value);
 
+        // The count covers every request of the client: opening the page adds nothing.
         $this->client->request('GET', $this->confirmationUrl());
-        self::assertEmailCount(0);
+        self::assertEmailCount(1);
         $this->client->submitForm('Confirmer ma déclaration');
 
-        self::assertEmailCount(1);
-        $alert = self::firstEmail();
+        self::assertEmailCount(2);
+        $alert = self::getMailerMessage(1);
+        self::assertInstanceOf(Email::class, $alert);
         self::assertEmailAddressContains($alert, 'To', 'tresorier@jardins.test');
         self::assertEmailTextBodyContains($alert, '/admin/declaration/'.$this->reloadDeclaration()->getId()->toRfc4122());
     }

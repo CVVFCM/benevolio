@@ -73,7 +73,8 @@ final class ForgotPasswordTest extends WebTestCase
 
         self::assertResponseIsSuccessful();
         self::assertSame($known, $unknown);
-        self::assertEmailCount(0);
+        // The count covers every request of the client: only the known address's mail.
+        self::assertEmailCount(1);
     }
 
     #[Test]
@@ -112,12 +113,12 @@ final class ForgotPasswordTest extends WebTestCase
         for ($attempt = 1; $attempt <= 4; ++$attempt) {
             $this->submit('tresorier@jardins.test');
             self::assertResponseIsSuccessful();
-            // The mailer's log is per request: one mail, or none.
+            // The mailer's log covers every request of the client.
             $sent[] = count(self::getMailerMessages());
             $pages[] = $this->client->getCrawler()->filter('main')->text();
         }
 
-        self::assertSame([1, 1, 1, 0], $sent);
+        self::assertSame([1, 2, 3, 3], $sent);
         self::assertCount(1, array_unique($pages), 'The page is the same whether or not a mail went out.');
     }
 
@@ -135,11 +136,11 @@ final class ForgotPasswordTest extends WebTestCase
         for ($attempt = 1; $attempt <= 4; ++$attempt) {
             $this->submit('tresorier@jardins.test');
         }
-        self::assertEmailCount(0);
+        self::assertEmailCount(3);
 
         $this->submit('secretaire@jardins.test');
 
-        self::assertEmailCount(1);
+        self::assertEmailCount(4);
     }
 
     /**

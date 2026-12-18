@@ -61,14 +61,15 @@ final class VolunteerAccountTest extends WebTestCase
         $organization = $this->association('les-jardins');
         $this->volunteerOf($organization, 'connu@example.test');
 
-        foreach (['connu@example.test', 'nouveau@example.test'] as $address) {
+        foreach (['connu@example.test', 'nouveau@example.test'] as $sent => $address) {
             $this->client->request(Request::METHOD_GET, '/a/les-jardins/connexion');
             $this->client->submitForm('Recevoir un lien', ['volunteer_login[email]' => $address]);
 
             self::assertResponseIsSuccessful();
             self::assertSelectorTextContains('h1', 'Vérifiez votre boîte mail');
-            // Both are mailed: a first link is how an account begins.
-            self::assertEmailCount(1);
+            // Both are mailed: a first link is how an account begins. The count covers
+            // every request of the client.
+            self::assertEmailCount($sent + 1);
         }
     }
 
@@ -81,9 +82,10 @@ final class VolunteerAccountTest extends WebTestCase
             $this->client->request(Request::METHOD_GET, '/a/les-jardins/connexion');
             $this->client->submitForm('Recevoir un lien', ['volunteer_login[email]' => 'nouveau@example.test']);
 
-            // The same page over the limit; only the mail is held back.
+            // The same page over the limit; only the mail is held back. The count covers
+            // every request of the client.
             self::assertSelectorTextContains('h1', 'Vérifiez votre boîte mail');
-            self::assertEmailCount($i <= 3 ? 1 : 0);
+            self::assertEmailCount(min($i, 3));
         }
     }
 
