@@ -1,5 +1,5 @@
 # Symfony's security routes: the logout paths, and the SSO's own for the main firewall —
-# /oidc/start, /oidc/callback and both firewalls' back-channel logout paths.
+# /oidc/start, /oidc/check and both firewalls' back-channel logout paths.
 _security:
     resource: security.route_loader
     type: service

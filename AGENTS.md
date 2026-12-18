@@ -1446,7 +1446,7 @@ must already exist; nothing in the chart creates it.
 `app.oidcClientId` (`benevolio`) land in the ConfigMap, `secrets.oidcClientSecret` in the
 Secret, and CD fills it from `OIDC_CLIENT_SECRET`. Required for the S3 reason: the defaults
 in `config/packages/oidc.yaml` are the development mock's. **The Keycloak client** has to
-list, for `https://<host>`: redirect URIs `/oidc/callback` and `/a/*` (the volunteer callback
+list, for `https://<host>`: redirect URIs `/oidc/check` and `/a/*` (the volunteer callback
 carries the association's slug), post-logout redirect URIs `+`, and back-channel logout URL
 `/oidc/backchannel-logout` with « session required » on. **The realm must verify emails**:
 a login with an unverified address is refused, so without « Verify email » nobody who

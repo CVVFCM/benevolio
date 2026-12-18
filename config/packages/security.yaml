@@ -100,7 +100,7 @@ security:
                 # Leaving benevolio ends the Keycloak session too (RP-initiated logout).
                 enable_end_session: true
                 http_client: oidc.http_client
-                check_path: /oidc/callback
+                check_path: /oidc/check
                 start_path: /oidc/start
                 # Not `/`, which is the public home page: see App\Controller\BackofficeController.
                 default_target_path: backoffice
