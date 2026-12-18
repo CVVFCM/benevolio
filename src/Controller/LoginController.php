@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Security\AnotherAccountPrompt;
+use App\Security\Exception\NoBackofficeAccountException;
+use App\Security\Exception\UnverifiedEmailException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
@@ -11,21 +14,18 @@ use Symfony\Component\Security\Http\Authentication\AuthenticationUtils;
 use Twig\Environment;
 
 /**
- * Renders the back-office login form.
+ * The back office's login page: where a refused SSO login lands.
  *
- * The form is *submitted* to this same route, but this controller never handles
- * the submission: the firewall's form_login authenticator intercepts the POST
- * before routing reaches here (see config/packages/security.yaml). So the only
- * job is rendering, plus surfacing the last error and last identifier.
+ * Nobody needs it to log in — an anonymous /admin goes straight to Keycloak — but a login
+ * Keycloak accepted can still be refused here: an address the realm has not verified, or one
+ * no account has. The page says which, offers to retry, and offers « Utiliser un autre
+ * compte », which makes Keycloak ask again instead of answering from its open session
+ * (App\Security\AnotherAccountPrompt). Reached without an error, it is one button.
  *
  * Does not extend AbstractController, per the project convention: collaborators
  * come in through the constructor.
  */
-#[Route(
-    path: '/login',
-    name: 'login',
-    methods: [Request::METHOD_GET, Request::METHOD_POST],
-)]
+#[Route(path: '/login', name: 'login', methods: [Request::METHOD_GET])]
 final readonly class LoginController
 {
     public function __construct(
@@ -38,13 +38,19 @@ final readonly class LoginController
     {
         $error = $this->authenticationUtils->getLastAuthenticationError();
 
+        $refusal = match (true) {
+            null === $error => null,
+            $error instanceof UnverifiedEmailException => 'unverified',
+            $error instanceof NoBackofficeAccountException => 'no_account',
+            default => 'failed',
+        };
+
         return new Response(
             $this->twig->render('security/login.html.twig', [
-                'last_username' => $this->authenticationUtils->getLastUsername(),
-                'error' => $error,
+                'refusal' => $refusal,
+                'another_account' => AnotherAccountPrompt::QUERY_PARAMETER,
             ]),
-            // 401 on a failed attempt, so the response status tells the truth
-            // instead of returning 200 for a rejected credential. There is no
+            // 401 on a refused login, so the status tells the truth. There is no
             // AbstractController to do this for us.
             null === $error ? Response::HTTP_OK : Response::HTTP_UNAUTHORIZED,
         );

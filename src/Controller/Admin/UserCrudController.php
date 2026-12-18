@@ -10,7 +10,7 @@ use App\Security\RequiresActionToken;
 use App\Security\Role;
 use App\Security\Voter\UserVoter;
 use App\Tenant\TenantContext;
-use App\User\LoginLinkMailer;
+use App\User\InvitationMailer;
 use App\User\OwnerAssigner;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\QueryBuilder;
@@ -38,8 +38,9 @@ use function sprintf;
 /**
  * The association's own back-office accounts: « Administrateurs ».
  *
- * Nobody types a password here. Creating an account takes an email address only,
- * and LoginLinkMailer sends its holder a link to choose their own. The first account
+ * There are no passwords: everyone logs in through the CDV Ardennes SSO, and the account
+ * is found by its email. Creating one takes an email address only, and InvitationMailer
+ * tells its holder to log in with their CDV Ardennes account under that address. The first account
  * of an association is its owner (OwnerAssigner); owner and admins have the same
  * rights, except that only the owner deletes — see UserVoter.
  *
@@ -69,7 +70,7 @@ final class UserCrudController extends AbstractCrudController
         private readonly TenantContext $tenantContext,
         private readonly UserRepository $users,
         private readonly OwnerAssigner $ownerAssigner,
-        private readonly LoginLinkMailer $loginLinkMailer,
+        private readonly InvitationMailer $invitationMailer,
         private readonly AdminUrlGeneratorInterface $adminUrlGenerator,
     ) {
     }
@@ -86,7 +87,7 @@ final class UserCrudController extends AbstractCrudController
             ->setEntityLabelInPlural('Administrateurs')
             ->setDefaultSort(['email' => 'ASC'])
             ->setSearchFields(['email'])
-            ->setHelp(Crud::PAGE_NEW, 'Un lien lui sera envoyé par courriel pour choisir son mot de passe. Personne d\'autre ne le connaîtra.')
+            ->setHelp(Crud::PAGE_NEW, 'Un courriel l\'invitera à se connecter avec son compte CDV Ardennes, sous cette adresse.')
             // Single-record pages fetch by id and never see the query builder
             // below. See the class docblock.
             ->setEntityPermission(UserVoter::VIEW)
@@ -147,11 +148,9 @@ final class UserCrudController extends AbstractCrudController
             ->setSortable(false)
             ->hideOnForm();
 
-        // NOT a field on `password`: EasyAdmin's text template prints a field's raw value
-        // in a `title` attribute beside the formatted one, so the hash was in the page
-        // source of every account listed. The status reads hasPassword() — a boolean —
-        // through its own template, and no field is bound to the hash at all.
-        yield Field::new('hasPassword', 'État')
+        // Through its own template, from hasLoggedIn(): EasyAdmin's text template would
+        // print the raw value in a `title` attribute beside the formatted one.
+        yield Field::new('hasLoggedIn', 'État')
             ->setTemplatePath('admin/field/user_status.html.twig')
             ->setSortable(false)
             ->hideOnForm();
@@ -181,7 +180,7 @@ final class UserCrudController extends AbstractCrudController
         // After the flush: a mail about an account that failed to save would be a
         // lie. The reverse — saved, mail lost — is what « Renvoyer l'invitation »
         // is for.
-        $this->loginLinkMailer->sendInvitation($entityInstance);
+        $this->invitationMailer->sendInvitation($entityInstance);
 
         $this->addFlash('success', sprintf('Invitation envoyée à %s.', $entityInstance->getEmail()));
     }
@@ -223,9 +222,9 @@ final class UserCrudController extends AbstractCrudController
         $this->denyAccessUnlessGranted(UserVoter::VIEW, $user);
 
         if (!$this->isGranted(UserVoter::RESEND_INVITATION, $user)) {
-            $this->addFlash('danger', sprintf('%s a déjà choisi son mot de passe : il peut utiliser « Mot de passe oublié ».', $user->getEmail()));
+            $this->addFlash('danger', sprintf('%s s\'est déjà connecté : son compte est actif.', $user->getEmail()));
         } else {
-            $this->loginLinkMailer->sendInvitation($user);
+            $this->invitationMailer->sendInvitation($user);
             $this->addFlash('success', sprintf('Invitation renvoyée à %s.', $user->getEmail()));
         }
 

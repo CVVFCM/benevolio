@@ -38,7 +38,6 @@ final class IndexingTest extends WebTestCase
     public static function privatePages(): iterable
     {
         yield 'login' => ['/login'];
-        yield 'forgotten password' => ['/mot-de-passe-oublie'];
         yield 'declaration form' => ['/a/les-jardins/declaration'];
         yield 'volunteer login' => ['/a/les-jardins/connexion'];
     }

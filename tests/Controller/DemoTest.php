@@ -10,7 +10,9 @@ use App\Entity\Declaration;
 use App\Entity\Organization;
 use App\Entity\User;
 use App\Factory\OrganizationFactory;
+use App\Tests\Support\FakeOidcProvider;
 use App\Tests\Support\LogsInAdmins;
+use App\Tests\Support\LogsInThroughSso;
 use App\Tests\Support\ReloadsEntities;
 use App\Tests\Support\ResetsRateLimiters;
 use App\Tests\Support\WalksDeclarationFlow;
@@ -24,12 +26,13 @@ use Zenstruck\Foundry\Test\ResetDatabase;
 /**
  * The public demo (#62), as a visitor meets it: the page with its login and its warning, and
  * an association that sends no mail — so its declarations confirm as they are filed, and its
- * volunteer space, which logs in by mail, is closed.
+ * volunteer space offers the SSO without the mailed link.
  */
 final class DemoTest extends WebTestCase
 {
     use Factories;
     use LogsInAdmins;
+    use LogsInThroughSso;
     use ReloadsEntities;
     use ResetDatabase;
     use ResetsRateLimiters;
@@ -41,6 +44,7 @@ final class DemoTest extends WebTestCase
     {
         $this->client = self::createClient();
         self::resetRateLimiters();
+        FakeOidcProvider::reset();
     }
 
     #[Test]
@@ -55,7 +59,9 @@ final class DemoTest extends WebTestCase
         self::assertSelectorTextContains('.demo__warning', 'visible par tous');
         self::assertSelectorTextContains('.demo__login', DemoAssociation::ADMIN_EMAIL);
         self::assertSelectorTextContains('.demo__login', DemoAssociation::ADMIN_PASSWORD);
-        self::assertCount(1, $crawler->filter('a[href="/login"]'));
+        // Through the SSO, asking for the login form: a visitor logged in to CDV Ardennes under
+        // their own address would otherwise come back as themselves.
+        self::assertCount(1, $crawler->filter('a[href="/oidc/start?autre-compte=1"]'));
         self::assertCount(1, $crawler->filter('a[href="/a/demo/declaration"]'));
         // Indexable, by decision.
         self::assertCount(0, $crawler->filter('meta[name="robots"]'));
@@ -97,17 +103,35 @@ final class DemoTest extends WebTestCase
     }
 
     #[Test]
-    public function the_volunteer_space_is_closed_on_the_demo(): void
+    public function the_volunteer_space_offers_the_sso_but_no_mailed_link_on_the_demo(): void
     {
         $this->demo();
 
         $crawler = $this->client->request(Request::METHOD_GET, '/a/demo/declaration');
-        self::assertCount(0, $crawler->filter('a[href="/a/demo/connexion"]'));
+        self::assertCount(1, $crawler->filter('a[href="/a/demo/connexion"]'));
 
-        $this->client->request(Request::METHOD_GET, '/a/demo/connexion');
+        $crawler = $this->client->request(Request::METHOD_GET, '/a/demo/connexion');
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('h1', 'Pas d\'espace bénévole dans la démo');
-        self::assertCount(0, $this->client->getCrawler()->filter('input[type="email"]'));
+        self::assertCount(1, $crawler->filter('a[href="/a/demo/connexion/sso"]'));
+        self::assertCount(0, $crawler->filter('input[type="email"]'));
+
+        // A link asked for anyway mails nobody.
+        $this->client->request(Request::METHOD_POST, '/a/demo/connexion', ['volunteer_login' => ['email' => 'victime@example.test']]);
+        self::assertResponseIsSuccessful();
+        self::assertEmailCount(0);
+    }
+
+    #[Test]
+    public function a_volunteer_logs_in_to_the_demo_through_the_sso(): void
+    {
+        $this->demo();
+
+        $this->logInThroughSso('/a/demo/connexion/sso', 'nouveau@example.test', ['given_name' => 'Camille']);
+
+        self::assertResponseRedirects('/a/demo/profil');
+        $crawler = $this->client->followRedirect();
+        self::assertSame('Camille', $crawler->filter('[name="volunteer_profile[identity][firstName]"]')->attr('value'));
+        self::assertEmailCount(0);
     }
 
     /**
@@ -123,18 +147,6 @@ final class DemoTest extends WebTestCase
         $this->client->submit($crawler->selectButton('Créer')->form(['User[email]' => 'victime@example.test']));
 
         self::assertResponseRedirects();
-        self::assertEmailCount(0);
-    }
-
-    #[Test]
-    public function a_forgotten_password_for_the_demo_login_mails_nobody(): void
-    {
-        $this->demo();
-
-        $this->client->request(Request::METHOD_GET, '/mot-de-passe-oublie');
-        $this->client->submitForm('Recevoir un lien', ['forgot_password[email]' => DemoAssociation::ADMIN_EMAIL]);
-
-        self::assertResponseIsSuccessful();
         self::assertEmailCount(0);
     }
 

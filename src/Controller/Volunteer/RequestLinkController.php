@@ -25,7 +25,8 @@ use function is_string;
 use function mb_strtolower;
 
 /**
- * « Se connecter » for volunteers: mails a link to the address typed.
+ * « Se connecter » for volunteers: the CDV Ardennes SSO, or a link mailed to the address
+ * typed. On the demo, the SSO alone.
  *
  * To ANY address: a first link is how a volunteer account begins. The page answers the
  * same whatever happens — known address, new one, over the limit — so it reveals nothing
@@ -56,14 +57,14 @@ final readonly class RequestLinkController
     {
         $organization = $this->tenantContext->tryGetOrganization() ?? throw new UnknownOrganizationException();
 
-        // The demo sends no mail (App\Demo\DemoAssociation), and the space logs in by a
-        // mailed link only: closed there, saying why.
-        if ($this->demo->is($organization)) {
-            return new Response($this->twig->render('volunteer/demo_closed.html.twig', ['organization' => $organization]));
-        }
-
         if (null !== $this->currentVolunteer->get()) {
             return new RedirectResponse($this->urlGenerator->generate('declaration', ['organizationSlug' => $organization->getSlug()]));
+        }
+
+        // The demo sends no mail (App\Demo\DemoAssociation): the SSO only, no link form, and
+        // nothing a POST could trigger.
+        if ($this->demo->is($organization)) {
+            return new Response($this->twig->render('volunteer/login.html.twig', ['organization' => $organization, 'form' => null]));
         }
 
         $form = $this->formFactory->create(VolunteerLoginType::class);

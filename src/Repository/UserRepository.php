@@ -10,6 +10,8 @@ use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\ORM\QueryBuilder;
 use Doctrine\Persistence\ManagerRegistry;
 
+use function count;
+
 /**
  * @extends ServiceEntityRepository<User>
  */
@@ -18,6 +20,26 @@ final class UserRepository extends ServiceEntityRepository
     public function __construct(ManagerRegistry $registry)
     {
         parent::__construct($registry, User::class);
+    }
+
+    /**
+     * The account an SSO login names, whatever the case of either address: Keycloak hands
+     * emails back lowercased, and accounts were typed by hand.
+     *
+     * Two accounts differing only by case would both match; neither is returned then, so
+     * the login is refused rather than handed to whichever row the database lists first.
+     */
+    public function findOneByEmailInsensitive(string $email): ?User
+    {
+        /** @var list<User> $users */
+        $users = $this->createQueryBuilder('u')
+            ->andWhere('LOWER(u.email) = LOWER(:email)')
+            ->setParameter('email', $email)
+            ->setMaxResults(2)
+            ->getQuery()
+            ->getResult();
+
+        return 1 === count($users) ? $users[0] : null;
     }
 
     /**
@@ -38,8 +60,8 @@ final class UserRepository extends ServiceEntityRepository
     }
 
     /**
-     * The association's accounts that have chosen a password, in a stable order: the ones
-     * an alert is worth sending to. An invitation still pending has no password.
+     * The association's accounts that have logged in at least once, in a stable order: the
+     * ones an alert is worth sending to. An invitation nobody has used yet gets nothing.
      *
      * @return list<User>
      */
@@ -48,7 +70,7 @@ final class UserRepository extends ServiceEntityRepository
         /** @var list<User> $users */
         $users = $this->createQueryBuilder('u')
             ->andWhere('u.organization = :organization')
-            ->andWhere('u.password IS NOT NULL')
+            ->andWhere('u.lastLoginAt IS NOT NULL')
             ->setParameter('organization', $organization->getId(), 'uuid')
             ->orderBy('u.email', 'ASC')
             ->getQuery()

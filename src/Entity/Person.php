@@ -92,7 +92,7 @@ class Person implements TenantAware, UserInterface
 
     /**
      * Signed into every volunteer login link and bumped on each login, so a link works
-     * once. The back office does the same with User::$loginLinkVersion.
+     * once.
      */
     #[ORM\Column(options: ['default' => 0])]
     private int $loginLinkVersion = 0;

@@ -1,26 +1,38 @@
 {% extends 'public/layout.html.twig' %}
 
-{% form_theme form 'form/public_theme.html.twig' %}
-
 {% block title %}Se connecter · {{ organization.name }}{% endblock %}
 
 {% block main %}
     <h1>Votre espace bénévole</h1>
 
     <p class="lede">
-        Recevez un lien de connexion par courriel. Votre espace garde vos coordonnées et
-        votre véhicule pour vos prochaines déclarations, et vous y retrouvez vos déclarations
-        et vos reçus fiscaux. Pas de mot de passe.
+        Votre espace garde vos coordonnées et votre véhicule pour vos prochaines déclarations,
+        et vous y retrouvez vos déclarations et vos reçus fiscaux.
     </p>
 
-    {{ form_start(form, {attr: {novalidate: 'novalidate'}}) }}
-        <div class="form__grid">
-            {{ form_row(form.email, {row_attr: {class: 'field field--wide'}}) }}
-        </div>
-        <div class="navigator">
-            <button type="submit" class="button">Recevoir un lien</button>
-        </div>
-    {{ form_end(form) }}
+    <h2>Avec votre compte CDV Ardennes</h2>
+    <p>
+        <a class="button" href="{{ path('volunteer_sso_start', {organizationSlug: organization.slug}) }}">Se connecter avec CDV Ardennes</a>
+    </p>
+
+    {# No form on the demo, which sends no mail: App\Controller\Volunteer\RequestLinkController. #}
+    {% if form %}
+        {% form_theme form 'form/public_theme.html.twig' %}
+
+        <h2>Ou par un lien reçu par courriel</h2>
+        <p>Pas de compte CDV Ardennes ? Recevez un lien de connexion, sans mot de passe.</p>
+
+        {{ form_start(form, {attr: {novalidate: 'novalidate'}}) }}
+            <div class="form__grid">
+                {{ form_row(form.email, {row_attr: {class: 'field field--wide'}}) }}
+            </div>
+            <div class="navigator">
+                <button type="submit" class="button">Recevoir un lien</button>
+            </div>
+        {{ form_end(form) }}
+    {% else %}
+        <p>Dans la démo, pas de lien par courriel : elle n'envoie aucun courriel.</p>
+    {% endif %}
 
     <p>
         Vous pouvez aussi <a href="{{ path('declaration', {organizationSlug: organization.slug}) }}">déclarer sans vous connecter</a>.

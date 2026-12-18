@@ -29,6 +29,12 @@ services:
     volumes:
       - '.:/app:rw'
       - './.infra/docker/php/conf.d/symfony.dev.ini:/usr/local/etc/php/conf.d/symfony.ini:ro'
+    # The mock OIDC server lives in this container's network (see mock-oidc below), so its
+    # port is published here.
+    ports:
+      - target: 8180
+        published: 8180
+        protocol: tcp
 
   database:
     ports:
@@ -82,3 +88,34 @@ services:
       - target: 9090
         published: ${S3MOCK_PORT:-9090}
         protocol: tcp
+
+  # Stands in for the CDV Ardennes Keycloak: logging in to /admin or to a volunteer space
+  # shows its form, where any address logs in — `admin@example.com` is CVVFCM's owner. An
+  # address containing `+unverified` comes back unverified, to see the refusal.
+  #
+  # In php's network namespace, so that the issuer is http://localhost:8180/default for the
+  # browser and for PHP alike: the issuer is taken from the Host header, and must be the
+  # same on both sides. A separate host name would not do — curl resolves localhost and
+  # *.localhost to the loopback itself, without asking Docker's DNS. Recreate this service
+  # after recreating php.
+  mock-oidc:
+    image: ghcr.io/navikt/mock-oauth2-server:8
+    restart: unless-stopped
+    network_mode: service:php
+    depends_on:
+      - php
+    environment:
+      SERVER_PORT: 8180
+      JSON_CONFIG: >-
+        {
+          "interactiveLogin": true,
+          "tokenCallbacks": [{
+            "issuerId": "default",
+            "requestMappings": [
+              {"requestParam": "subject", "match": ".*\\+unverified@.*",
+               "claims": {"sub": "$${subject}", "email": "$${subject}", "email_verified": false}},
+              {"requestParam": "subject", "match": ".*",
+               "claims": {"sub": "$${subject}", "email": "$${subject}", "email_verified": true}}
+            ]
+          }]
+        }

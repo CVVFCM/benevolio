@@ -1,16 +1,11 @@
 security:
-    # https://symfony.com/doc/current/security.html#registering-the-user-hashing-passwords
-    password_hashers:
-        Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface: 'auto'
-
     providers:
-        # Back-office accounts.
+        # Back-office accounts, by email, whatever its case.
         app_users:
-            entity:
-                class: App\Entity\User
-                property: email
-        # Volunteers, logged in to one association's space by a mailed link: a Person,
-        # by id. See App\Security\VolunteerProvider.
+            id: App\Security\BackofficeUserProvider
+        # Volunteers, logged in to one association's space by a mailed link or the SSO: a
+        # Person, by id — or by email, for the association in the URL, when the SSO names
+        # one. See App\Security\VolunteerProvider.
         volunteers:
             id: App\Security\VolunteerProvider
 
@@ -36,6 +31,34 @@ security:
             # Only Security::login() reaches it — see App\Controller\Volunteer\LinkCheckController.
             custom_authenticators:
                 - App\Security\VolunteerLinkAuthenticator
+            # The SSO, beside the mailed link. Both paths are route names carrying the
+            # association's slug (config/routes/security.yaml): the provider redirects back to
+            # /a/{slug}/connexion/sso/retour, and App\Security\VolunteerProvider looks the
+            # volunteer up in that association. Keycloak lists /a/* among its redirect URIs.
+            oidc_login:
+                # The same client as the main firewall's: see there.
+                provider_uri: '%env(OIDC_ISSUER)%'
+                client_id: '%env(OIDC_CLIENT_ID)%'
+                client_authentication:
+                    client_secret_basic: '%env(OIDC_CLIENT_SECRET)%'
+                scope: [openid, profile, email]
+                user_data_source: id_token
+                user_identifier_claim: email
+                enable_end_session: true
+                http_client: oidc.http_client
+                check_path: volunteer_sso_check
+                start_path: volunteer_sso_start
+                # Back to the association's form; the slug comes from the callback's URL.
+                default_target_path: declaration
+                post_logout_redirect_path: declaration
+                # An address with no Person yet goes on to « Mon profil », as a first mailed
+                # link does; anything else back to « Se connecter ».
+                failure_handler: App\Security\VolunteerSsoFailureHandler
+                # Never registered at Keycloak: App\Controller\Security\OidcBackChannelLogoutController
+                # is the one URL it knows, and hands each logout token to both firewalls.
+                backchannel_logout:
+                    path: /oidc/backchannel-logout/volunteer
+            # Not the SSO's: the « Se connecter » page offers both ways.
             entry_point: App\Security\VolunteerEntryPoint
             remember_me:
                 secret: '%kernel.secret%'
@@ -54,39 +77,38 @@ security:
         main:
             lazy: true
             provider: app_users
-            form_login:
-                login_path: login
-                check_path: login
-                # config/packages/csrf.yaml already declares the "authenticate"
-                # stateless CSRF token id that the login form must submit.
-                enable_csrf: true
+            # The only way in: no password, no login link. The only authenticator able to
+            # start a login, so it is the entry point: an anonymous /admin goes straight to
+            # Keycloak, and with a Keycloak session already open nobody sees a thing.
+            oidc_login:
+                # Shared with the volunteer firewall: one Keycloak client, `benevolio`, for
+                # both. Values from config/packages/oidc.yaml and, in production, the chart.
+                provider_uri: '%env(OIDC_ISSUER)%'
+                client_id: '%env(OIDC_CLIENT_ID)%'
+                client_authentication:
+                    client_secret_basic: '%env(OIDC_CLIENT_SECRET)%'
+                scope: [openid, profile, email]
+                # Keycloak puts the email and profile claims in the ID token: no UserInfo call.
+                user_data_source: id_token
+                # Accounts are found by their email, on every login — so
+                # App\Security\RequireVerifiedEmail refuses any login whose address the
+                # provider has not verified. Self-registration is open on the realm: without
+                # that check, anyone could register someone else's address.
+                user_identifier_claim: email
+                # Leaving benevolio ends the Keycloak session too (RP-initiated logout).
+                enable_end_session: true
+                http_client: oidc.http_client
+                check_path: /oidc/callback
+                start_path: /oidc/start
                 # Not `/`, which is the public home page: see App\Controller\BackofficeController.
                 default_target_path: backoffice
-            # Five failed logins per minute per account and visitor (and 25 per visitor
-            # across accounts) — Symfony's defaults. Per visitor is sound here: the Gateway
-            # overwrites X-Forwarded-For, so Request::getClientIp() is the real address.
-            login_throttling:
-                max_attempts: 5
-                interval: '1 minute'
-            # Accounts are created without a password and are emailed one of these
-            # instead, as is anyone who forgot theirs — see App\User\LoginLinkMailer.
-            #
-            # SINGLE USE. The signature covers the password hash AND the account's
-            # loginLinkVersion, a counter App\Security\LoginLinkSuccessHandler bumps on
-            # every link login — so using one link kills every link issued for that
-            # account, and so does setting a password. Not Symfony's max_uses, which
-            # needs a cache shared by every pod.
-            #
-            # check_post_only: the emailed URL only shows a page with one button
-            # (App\Controller\Security\LoginLinkCheckController); the button's POST is
-            # what logs in. A mail scanner prefetching the URL therefore burns nothing.
-            login_link:
-                check_route: login_link_check
-                check_post_only: true
-                signature_properties: [id, email, password, loginLinkVersion]
-                # The forgotten-password lifetime; invitations override it per link.
-                lifetime: 3600
-                success_handler: App\Security\LoginLinkSuccessHandler
+                # Where a refused login lands: an unknown account, an unverified address.
+                # App\Controller\LoginController says which, and offers another account.
+                failure_path: login
+                post_logout_redirect_path: /
+                # See the volunteer firewall: Keycloak knows /oidc/backchannel-logout only.
+                backchannel_logout:
+                    path: /oidc/backchannel-logout/main
             # A super-admin may act as an association's account, to see what they see.
             # The role is a voter attribute, not a role: App\Security\Voter\ImpersonationVoter
             # decides per target (association accounts only, never a super-admin).
@@ -99,11 +121,9 @@ security:
                 # A URL path, not a route name: the security route loader in
                 # config/routes/security.yaml turns it into the "logout" route.
                 path: /logout
-                target: login
-            remember_me:
-                secret: '%kernel.secret%'
-                lifetime: 604800 # one week
-                samesite: lax
+                # Only for a session the SSO did not open (an impersonation ended by a
+                # logout); an SSO one goes through Keycloak and back to `/`.
+                target: /
 
     # Note: Only the *first* matching rule is applied
     access_control:
@@ -119,22 +139,16 @@ security:
         - { path: ^/(robots\.txt|sitemap\.xml|llms\.txt)$, roles: PUBLIC_ACCESS }
         # Sends a logged-in account to its back office: App\Controller\BackofficeController.
         - { path: ^/espace$, roles: ROLE_ADMIN }
+        # Where a refused SSO login lands.
         - { path: ^/login$, roles: PUBLIC_ACCESS }
-        # Where an emailed login link is checked, and where one is asked for.
-        - { path: ^/login/lien$, roles: PUBLIC_ACCESS }
-        - { path: ^/mot-de-passe-oublie$, roles: PUBLIC_ACCESS }
-        # Choosing a password needs an account to choose it for: reached after a
-        # login link (App\Security\ChoosePasswordEnforcer sends you here). Fully:
-        # it changes a password without asking for the old one, so a remember-me
-        # cookie alone must not reach it.
-        # Never while impersonating: a super-admin must not set someone else's password,
-        # which is the whole point of the invitation link.
-        - { path: ^/mot-de-passe$, allow_if: "is_fully_authenticated() and !is_granted('IS_IMPERSONATOR')" }
+        # Starting the SSO, coming back from it, and the back-channel logout Keycloak
+        # posts with no session at all.
+        - { path: ^/oidc/, roles: PUBLIC_ACCESS }
         # A volunteer's own pages. The role says "logged in"; whether it is for THIS
         # association, each controller asks App\Volunteer\CurrentVolunteer.
         - { path: ^/a/[^/]+/(mes-declarations|mes-recus), roles: ROLE_VOLUNTEER }
         # The rest of the prefix is anonymous: the declaration form, asking for a link,
-        # following it, and « Mon profil » (which a first-time volunteer completes before
+        # following it, the SSO and its return, and « Mon profil » (which a first-time volunteer completes before
         # any account exists). The tenant comes from the {organizationSlug} in the URL —
         # see App\Tenant\UrlPrefixTenantResolver.
         - { path: ^/a/, roles: PUBLIC_ACCESS }
@@ -143,14 +157,3 @@ security:
         # no organization — see App\Tenant\TenantRequestListener). Super-admins only.
         - { path: ^/platform, roles: ROLE_SUPER_ADMIN }
         - { path: ^/admin, roles: ROLE_ADMIN }
-
-when@test:
-    security:
-        password_hashers:
-            # Password hashers are resource-intensive by design to ensure security.
-            # In tests, it's safe to reduce their cost to improve performance.
-            Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface:
-                algorithm: auto
-                cost: 4 # Lowest possible value for bcrypt
-                time_cost: 3 # Lowest possible value for argon
-                memory_cost: 10 # Lowest possible value for argon

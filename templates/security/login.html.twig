@@ -10,59 +10,33 @@
                 <p>{{ 'app.tagline'|trans }}</p>
             </header>
 
-            {# novalidate for the same reason as the public form: the browser's own
-               bubbles pre-empt the server's message, and here the message that
-               matters — wrong credentials — can only come from the server. #}
-            <form class="login__form" method="post" action="{{ path('login') }}" novalidate>
+            <div class="login__form">
                 <h2>{{ 'login.title'|trans }}</h2>
 
-                {% if error %}
-                    <p class="login__error" role="alert">
-                        {{ error.messageKey|trans(error.messageData, 'security') }}
-                    </p>
+                {% if refusal %}
+                    <div class="login__error" role="alert">
+                        {% if refusal == 'unverified' %}
+                            <p>Votre adresse électronique n'est pas encore vérifiée par CDV Ardennes.</p>
+                            <p>Ouvrez le lien de vérification reçu à la création de votre compte CDV Ardennes, puis réessayez.</p>
+                        {% elseif refusal == 'no_account' %}
+                            <p>Aucun compte d'administration n'existe pour l'adresse de votre compte CDV Ardennes.</p>
+                            <p>Demandez à un administrateur de votre association de vous ajouter avec cette adresse, ou connectez-vous avec un autre compte.</p>
+                        {% else %}
+                            <p>La connexion n'a pas abouti. Réessayez.</p>
+                        {% endif %}
+                    </div>
+                {% else %}
+                    <p>L'administration se connecte avec un compte CDV Ardennes, sous l'adresse à laquelle votre association vous a invité.</p>
                 {% endif %}
 
-                <div class="login__field">
-                    <label for="email">{{ 'login.email'|trans }}</label>
-                    <input
-                        id="email"
-                        class="input"
-                        type="email"
-                        name="_username"
-                        value="{{ last_username }}"
-                        autocomplete="username"
-                        required
-                        autofocus
-                    >
-                </div>
+                <a class="button login__submit" href="{{ path('_oidc_login_start_main') }}">Se connecter avec CDV Ardennes</a>
+            </div>
 
-                <div class="login__field">
-                    <label for="password">{{ 'login.password'|trans }}</label>
-                    <input
-                        id="password"
-                        class="input"
-                        type="password"
-                        name="_password"
-                        autocomplete="current-password"
-                        required
-                    >
-                </div>
-
-                <label class="login__remember" for="remember_me">
-                    <input id="remember_me" type="checkbox" name="_remember_me" value="on">
-                    {{ 'login.remember_me'|trans }}
-                </label>
-
-                {# data-controller loads csrf_protection_controller.js, which sets the
-                   double-submit cookie. Without it the script never runs on this page,
-                   and a session that already used the cookie on another form is refused:
-                   « double-submit info was used in a previous request but is now missing ». #}
-                <input type="hidden" name="_csrf_token" value="{{ csrf_token('authenticate') }}" data-controller="csrf-protection">
-
-                <button class="button login__submit" type="submit">{{ 'login.submit'|trans }}</button>
-            </form>
-
-            <p class="login__aside"><a href="{{ path('forgot_password') }}">{{ 'login.forgot_password'|trans }}</a></p>
+            {% if refusal %}
+                <p class="login__aside">
+                    <a href="{{ path('_oidc_login_start_main', {(another_account): 1}) }}">Utiliser un autre compte</a>
+                </p>
+            {% endif %}
         </div>
 
         {{ include('_theme_switcher.html.twig') }}

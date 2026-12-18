@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controller;
 
 use App\Demo\DemoAssociation;
+use App\Security\AnotherAccountPrompt;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -37,6 +38,7 @@ final readonly class DemoController
             'demo_slug' => $this->demo->getSlug(),
             'admin_email' => DemoAssociation::ADMIN_EMAIL,
             'admin_password' => DemoAssociation::ADMIN_PASSWORD,
+            'another_account' => AnotherAccountPrompt::QUERY_PARAMETER,
         ]))
             ->setPublic()
             ->setMaxAge(GuideController::MAX_AGE);

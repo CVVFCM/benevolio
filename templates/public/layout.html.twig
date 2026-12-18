@@ -40,8 +40,7 @@
                             <input type="hidden" name="_csrf_token" value="{{ csrf_token('logout') }}" data-controller="csrf-protection">
                             <button type="submit" class="button button--quiet button--small">Se déconnecter</button>
                         </form>
-                    {# Not in the demo: it sends no mail, and the space logs in by a mailed link. #}
-                    {% elseif not is_demo(organization) %}
+                    {% else %}
                         <a class="button-link button--quiet button--small" data-tour-step="login" href="{{ path('volunteer_login', {organizationSlug: organization.slug}) }}">Se connecter</a>
                     {% endif %}
                 </div>
@@ -66,6 +65,9 @@
         <main class="public__main{% if main_class ?? false %} {{ main_class }}{% endif %}">
             {% for message in app.flashes('success') %}
                 <p class="alert alert--success" role="status">{{ message }}</p>
+            {% endfor %}
+            {% for message in app.flashes('error') %}
+                <p class="alert alert--danger" role="alert">{{ message }}</p>
             {% endfor %}
             {% block main %}{% endblock %}
         </main>

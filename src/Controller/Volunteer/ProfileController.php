@@ -34,8 +34,9 @@ use function is_string;
  * confirmed declaration, so the identity on a CERFA has always been stated on one — and the
  * distance and vehicle editable.
  *
- * Right after a first link, before any Person exists: the same page asks for the name and
- * address too, and saving it creates the Person and logs them in. Nobody else reaches it:
+ * Right after a first link or a first SSO login, before any Person exists: the same page
+ * asks for the name and address too — the SSO's name already filled in — and saving it
+ * creates the Person and logs them in. Nobody else reaches it:
  * without a logged-in volunteer or a proven address, it sends to « Se connecter ».
  */
 #[Route(
@@ -72,7 +73,7 @@ final readonly class ProfileController
             return new RedirectResponse($this->urlGenerator->generate('volunteer_login', ['organizationSlug' => $organization->getSlug()]));
         }
 
-        return $this->create($request, $organization, $proven['email'], $proven['rememberMe']);
+        return $this->create($request, $organization, $proven);
     }
 
     private function edit(Request $request, Organization $organization, Person $person): Response
@@ -92,9 +93,16 @@ final readonly class ProfileController
         return $this->render($organization, $form->createView(), $person, null, $form->isSubmitted());
     }
 
-    private function create(Request $request, Organization $organization, string $email, bool $rememberMe): Response
+    /**
+     * @param array{email: string, rememberMe: bool, firstName: ?string, lastName: ?string} $proven
+     */
+    private function create(Request $request, Organization $organization, array $proven): Response
     {
+        ['email' => $email, 'rememberMe' => $rememberMe] = $proven;
         $draft = new VolunteerProfileDraft();
+        // What the SSO says, as a starting point the volunteer can correct.
+        $draft->firstName = $proven['firstName'];
+        $draft->lastName = $proven['lastName'];
         $form = $this->formFactory->create(VolunteerProfileType::class, $draft, ['with_identity' => true]);
         $form->handleRequest($request);
 
@@ -118,7 +126,7 @@ final readonly class ProfileController
     }
 
     /**
-     * @return array{email: string, rememberMe: bool}|null
+     * @return array{email: string, rememberMe: bool, firstName: ?string, lastName: ?string}|null
      */
     private function provenEmail(Request $request, Organization $organization): ?array
     {
@@ -134,7 +142,12 @@ final readonly class ProfileController
             return null;
         }
 
-        return ['email' => $proven['email'], 'rememberMe' => true === ($proven['rememberMe'] ?? false)];
+        return [
+            'email' => $proven['email'],
+            'rememberMe' => true === ($proven['rememberMe'] ?? false),
+            'firstName' => is_string($proven['firstName'] ?? null) ? $proven['firstName'] : null,
+            'lastName' => is_string($proven['lastName'] ?? null) ? $proven['lastName'] : null,
+        ];
     }
 
     private function render(Organization $organization, \Symfony\Component\Form\FormView $form, ?Person $person, ?string $newEmail, bool $submitted): Response

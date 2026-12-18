@@ -37,6 +37,16 @@ data:
   S3_ENDPOINT: {{ required "app.s3Endpoint is required (e.g. https://s3.fr-par.scw.cloud) — unset, receipts would be written to AWS with development credentials" .Values.app.s3Endpoint | quote }}
   S3_REGION: {{ .Values.app.s3Region | quote }}
   S3_BUCKET: {{ required "app.s3Bucket is required (the bucket must already exist)" .Values.app.s3Bucket | quote }}
+  # The CDV Ardennes SSO, the only way into the back office and one of two into a
+  # volunteer's space. Required: config/packages/oidc.yaml defaults to the development
+  # mock on localhost, so an unset issuer would not fail at render time — every login
+  # would. The secret is in the Secret beside this.
+  {{- $oidcIssuer := required "app.oidcIssuer is required (the Keycloak realm's issuer URL) — unset, every login would go to the development mock" .Values.app.oidcIssuer }}
+  {{- if not (hasPrefix "https://" $oidcIssuer) }}
+  {{- fail (printf "app.oidcIssuer must be an https:// URL, got %q: the authorization code and the tokens are only confidential over TLS." $oidcIssuer) }}
+  {{- end }}
+  OIDC_ISSUER: {{ $oidcIssuer | quote }}
+  OIDC_CLIENT_ID: {{ required "app.oidcClientId is required (the Keycloak client's id)" .Values.app.oidcClientId | quote }}
   # Where the receipt overlay is rendered. Empty → the chart's own Gotenberg Service, which
   # is the point of shipping one; set it to reuse an instance elsewhere.
   {{- if .Values.app.gotenbergDsn }}

@@ -13,15 +13,17 @@
 {$SERVER_NAME:localhost} {
 	log {
 		{$CADDY_SERVER_LOG_OPTIONS}
-		# Some URLs are credentials and must not sit in the pod's log: a login link
-		# (its `hash` signs the account in, for 7 days on an invitation), a volunteer's
-		# login link (its `_hash`, which the same `hash=` pattern catches) and a
-		# declaration's confirmation link (the token is the last path segment).
+		# Some URLs are credentials and must not sit in the pod's log: a volunteer's
+		# login link (its `_hash`), a declaration's confirmation link (the token is the
+		# last path segment), and the SSO's return (`code` and `state`, which together
+		# finish a login). The logout to Keycloak carries the ID token (`id_token_hint`)
+		# in its Location header, and the ID token carries the email.
 		# One regexp for all, because a field takes a single filter.
 		format filter {
-			request>uri regexp "(hash=)[^&]+|(/declaration/confirmer/)[A-Za-z0-9_-]+" "${1}${2}REDACTED"
+			request>uri regexp "((?:hash|code|state|id_token_hint)=)[^&]+|(/declaration/confirmer/)[A-Za-z0-9_-]+" "${1}${2}REDACTED"
 			# The same URL comes back as the Referer of whatever the page loads next.
-			request>headers>Referer regexp "(hash=)[^&]+|(/declaration/confirmer/)[A-Za-z0-9_-]+" "${1}${2}REDACTED"
+			request>headers>Referer regexp "((?:hash|code|state|id_token_hint)=)[^&]+|(/declaration/confirmer/)[A-Za-z0-9_-]+" "${1}${2}REDACTED"
+			resp_headers>Location regexp "((?:hash|code|state|id_token_hint)=)[^&]+|(/declaration/confirmer/)[A-Za-z0-9_-]+" "${1}${2}REDACTED"
 		}
 	}
 

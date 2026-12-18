@@ -127,6 +127,9 @@ jobs:
           SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
           # Encrypts the database backups. An application secret, in the prod environment.
           RESTIC_PASSWORD: ${{ secrets.RESTIC_PASSWORD }}
+          # The Keycloak client's secret, for the CDV Ardennes SSO. An application secret:
+          # it belongs in the prod environment, not the repository or the organization.
+          OIDC_CLIENT_SECRET: ${{ secrets.OIDC_CLIENT_SECRET }}
         run: |
           # Through a file rather than --set. A secret may legitimately contain a comma,
           # which --set reads as a value separator, and it would then be silently
@@ -142,6 +145,7 @@ jobs:
                   's3Key': os.environ['SCW_ACCESS_KEY'],
                   's3Secret': os.environ['SCW_SECRET_KEY'],
                   'resticPassword': os.environ['RESTIC_PASSWORD'],
+                  'oidcClientSecret': os.environ['OIDC_CLIENT_SECRET'],
               },
           }))
           PY

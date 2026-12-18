@@ -7,7 +7,7 @@ namespace App\Controller\Platform;
 use App\Entity\User;
 use App\Security\Role;
 use App\Security\Voter\ImpersonationVoter;
-use App\User\LoginLinkMailer;
+use App\User\InvitationMailer;
 use App\User\OwnerAssigner;
 use Doctrine\ORM\EntityManagerInterface;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Action;
@@ -23,8 +23,9 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 /**
  * Manages back-office accounts across every tenant.
  *
- * No password field: like an association's own « Administrateurs » page, creating
- * an account mails its holder a login link to choose their own (LoginLinkMailer).
+ * No password field: like an association's own « Administrateurs » page, creating an
+ * account mails its holder an invitation to log in through the CDV Ardennes SSO
+ * (InvitationMailer).
  * The first account of an association becomes its owner (OwnerAssigner). The roles
  * checkbox does offer « Responsable », so a super-admin can repair ownership by
  * hand; App\Validator\OneOwnerPerOrganization refuses a second.
@@ -42,7 +43,7 @@ final class UserCrudController extends AbstractCrudController
 {
     public function __construct(
         private readonly OwnerAssigner $ownerAssigner,
-        private readonly LoginLinkMailer $loginLinkMailer,
+        private readonly InvitationMailer $invitationMailer,
     ) {
     }
 
@@ -96,11 +97,9 @@ final class UserCrudController extends AbstractCrudController
             ->autocomplete()
             ->setHelp('user.organization.help');
 
-        // NOT a field on `password`: EasyAdmin's text template prints a field's raw value
-        // in a `title` attribute beside the formatted one, so the hash was in the page
-        // source of every account listed. The status reads hasPassword() — a boolean —
-        // through its own template, and no field is bound to the hash at all.
-        yield Field::new('hasPassword', 'user.status')
+        // Through its own template, from hasLoggedIn(): EasyAdmin's text template would
+        // print the raw value in a `title` attribute beside the formatted one.
+        yield Field::new('hasLoggedIn', 'user.status')
             ->setTemplatePath('admin/field/user_status.html.twig')
             ->setSortable(false)
             ->hideOnForm();
@@ -113,6 +112,6 @@ final class UserCrudController extends AbstractCrudController
         parent::persistEntity($entityManager, $entityInstance);
 
         // After the flush, as in App\Controller\Admin\UserCrudController.
-        $this->loginLinkMailer->sendInvitation($entityInstance);
+        $this->invitationMailer->sendInvitation($entityInstance);
     }
 }

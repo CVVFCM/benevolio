@@ -16,7 +16,6 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
-use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 use function assert;
@@ -31,11 +30,9 @@ use function sprintf;
  * backoffice, which already requires an account to reach. After that it stays
  * useful: adding a colleague without handing them the platform CRUD.
  *
- * The password comes from a hidden prompt by default. --password exists for scripts
- * that cannot answer one — `composer reset` seeds a development account with it —
- * and carries a real cost: a password passed that way lands in shell history, in
- * `ps` output, and in the logs of anything that automates it. Use it for throwaway
- * credentials, and the prompt for anything that matters.
+ * No password, and no mail: its holder logs in through the CDV Ardennes SSO with this
+ * address, verified. That is what bootstraps a fresh deployment — create the super-admin
+ * here, then log in at /espace.
  */
 #[AsCommand(
     name: 'app:user:create',
@@ -49,7 +46,6 @@ final class CreateUserCommand extends Command
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly ValidatorInterface $validator,
-        private readonly UserPasswordHasherInterface $passwordHasher,
         private readonly OrganizationRepository $organizations,
         private readonly OwnerAssigner $ownerAssigner,
     ) {
@@ -72,13 +68,6 @@ final class CreateUserCommand extends Command
                 null,
                 InputOption::VALUE_REQUIRED,
                 'Raccourci de l\'association, obligatoire pour un administrateur d\'association',
-            )
-            ->addOption(
-                'password',
-                null,
-                InputOption::VALUE_REQUIRED,
-                'Mot de passe, pour les scripts. Visible dans l\'historique du shell et dans « ps » : '
-                .'à réserver aux comptes jetables. Sans cette option, il est demandé sans écho.',
             );
     }
 
@@ -131,21 +120,6 @@ final class CreateUserCommand extends Command
             }
         }
 
-        $password = $input->getOption('password');
-        assert(null === $password || is_string($password));
-
-        // Only prompt when nothing was supplied: an empty --password is a mistake
-        // worth reporting, not a reason to fall back to asking.
-        if (null === $password) {
-            $password = $io->askHidden('Mot de passe');
-        }
-
-        if (!is_string($password) || '' === $password) {
-            $io->error('Mot de passe vide.');
-
-            return Command::FAILURE;
-        }
-
         $email = $input->getArgument('email');
         assert(is_string($email));
 
@@ -156,9 +130,6 @@ final class CreateUserCommand extends Command
         // The first account of an association is its owner — usually this one, on
         // a fresh deployment. Before validate(), so the one-owner check sees it.
         $this->ownerAssigner->assignIfFirst($user);
-        // Validated, not stored: the length and breach constraints hang off
-        // $plainPassword, so it has to be set before validate() and cleared after.
-        $user->setPlainPassword($password);
 
         $violations = $this->validator->validate($user);
         if (count($violations) > 0) {
@@ -169,14 +140,11 @@ final class CreateUserCommand extends Command
             return Command::FAILURE;
         }
 
-        $user->setPassword($this->passwordHasher->hashPassword($user, $password));
-        $user->erasePlainPassword();
-
         $this->entityManager->persist($user);
         $this->entityManager->flush();
 
         $io->success(sprintf(
-            'Compte « %s » créé (%s).',
+            'Compte « %s » créé (%s). Il se connecte avec un compte CDV Ardennes sous cette adresse, vérifiée.',
             $user->getEmail(),
             ($user->isOwner() ? Role::OWNER : $role)->label(),
         ));

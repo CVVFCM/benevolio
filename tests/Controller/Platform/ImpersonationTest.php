@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Tests\Controller\Platform;
 
+use App\Entity\User;
 use App\Factory\OrganizationFactory;
 use App\Factory\UserFactory;
 use App\Security\ImpersonationListener;
 use App\Tests\Support\LogsInAdmins;
+use App\Tests\Support\ReloadsEntities;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -32,6 +34,7 @@ final class ImpersonationTest extends WebTestCase
 {
     use Factories;
     use LogsInAdmins;
+    use ReloadsEntities;
     use ResetDatabase;
 
     private KernelBrowser $client;
@@ -120,12 +123,11 @@ final class ImpersonationTest extends WebTestCase
     }
 
     /**
-     * An invited account has no password, which would normally pin its session to
-     * « Choisissez votre mot de passe ». A super-admin looking at it must neither be
-     * sent there nor be able to set it.
+     * An account nobody has logged in to yet can be looked at, and looking is not its
+     * first login: it stays « Invitation en attente ».
      */
     #[Test]
-    public function an_invited_account_can_be_looked_at_but_its_password_is_not_ours_to_choose(): void
+    public function an_invited_account_can_be_looked_at_and_stays_invited(): void
     {
         UserFactory::new()->admin(OrganizationFactory::createOne())->invited()->create(['email' => 'nouveau@jardins.test']);
         $this->loginAsSuperAdmin();
@@ -136,8 +138,8 @@ final class ImpersonationTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('.impersonation-banner');
 
-        $this->client->request(Request::METHOD_GET, '/mot-de-passe');
-        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+        $invited = $this->findOne(User::class, ['email' => 'nouveau@jardins.test']);
+        self::assertFalse($invited->hasLoggedIn());
     }
 
     private function impersonate(string $email): void

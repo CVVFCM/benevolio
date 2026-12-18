@@ -6,6 +6,7 @@ namespace App\Tests\Controller;
 
 use App\Entity\Organization;
 use App\Factory\OrganizationFactory;
+use App\Tests\Support\FakeOidcProvider;
 use App\Tests\Support\LogsInAdmins;
 use LogicException;
 use PHPUnit\Framework\Attributes\Test;
@@ -37,13 +38,13 @@ final class DashboardAccessTest extends WebTestCase
     }
 
     #[Test]
-    public function anonymous_users_are_sent_to_the_login_form(): void
+    public function anonymous_users_are_sent_to_the_sso(): void
     {
-        $this->client->request('GET', '/admin');
-        self::assertResponseRedirects('http://localhost/login');
-
-        $this->client->request('GET', '/platform');
-        self::assertResponseRedirects('http://localhost/login');
+        foreach (['/admin', '/platform'] as $path) {
+            $this->client->request('GET', $path);
+            self::assertResponseRedirects();
+            self::assertStringStartsWith(FakeOidcProvider::ISSUER.'/authorize?', (string) $this->client->getResponse()->headers->get('Location'));
+        }
     }
 
     #[Test]

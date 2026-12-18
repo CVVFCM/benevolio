@@ -13,6 +13,8 @@ use App\Tenant\UserTenantResolver;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Session\Session;
+use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
@@ -93,7 +95,7 @@ final class TenantResolverTest extends KernelTestCase
     }
 
     /**
-     * A request with no session cookie and no remember-me cookie cannot be anyone's,
+     * A request with no session cookie cannot be anyone's,
      * so the token is not even read: on a lazy firewall, reading it counts as using
      * the session and marks the response private — on every page, the cached public
      * home page and /health included.
@@ -179,9 +181,17 @@ final class TenantResolverTest extends KernelTestCase
      * Anything the firewall could authenticate from. The remember-me cookie is the
      * simpler of the two to fake: a previous session needs a session object too.
      */
+    /**
+     * A request coming back with a session: the only thing a back-office account can come
+     * back with, since the SSO left it no remember-me cookie.
+     */
     private function requestWithCredentials(): Request
     {
-        return new Request(cookies: ['REMEMBERME' => 'anything']);
+        $session = new Session(new MockArraySessionStorage());
+        $request = new Request(cookies: [$session->getName() => 'anything']);
+        $request->setSession($session);
+
+        return $request;
     }
 
     private function requestWithSlug(string $slug): Request

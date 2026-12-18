@@ -65,7 +65,6 @@ final class ContentSecurityPolicyTest extends WebTestCase
         yield 'a guide' => ['/guides/cerfa-11580'];
         yield 'pricing' => ['/gratuit'];
         yield 'login' => ['/login'];
-        yield 'forgotten password' => ['/mot-de-passe-oublie'];
         yield 'declaration form' => ['/a/les-jardins/declaration'];
     }
 

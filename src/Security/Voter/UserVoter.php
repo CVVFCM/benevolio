@@ -72,9 +72,8 @@ final class UserVoter extends Voter
 
         return match ($attribute) {
             self::VIEW => true,
-            // Once a password is set the link would only log them out of nothing;
-            // « Mot de passe oublié » is the way back in for an active account.
-            self::RESEND_INVITATION => !$subject->hasPassword(),
+            // Only while nobody has logged in: an active account needs no invitation.
+            self::RESEND_INVITATION => !$subject->hasLoggedIn(),
             self::DELETE => $current->isOwner()
                 && !$subject->isOwner()
                 && !$subject->getId()->equals($current->getId()),

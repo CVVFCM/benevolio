@@ -70,6 +70,13 @@ app:
   s3Endpoint: https://s3.fr-par.scw.cloud
   s3Region: fr-par
   s3Bucket: benevolio
+  # The CDV Ardennes SSO: Keycloak realm `coupee`, client `benevolio`. The client must list
+  # https://<host>/oidc/callback and https://<host>/a/* as redirect URIs, `+` as post-logout
+  # redirect URIs, and https://<host>/oidc/backchannel-logout as its back-channel logout URL
+  # (session required). The realm must verify emails: a login with an unverified address
+  # is refused. The secret is secrets.oidcClientSecret.
+  oidcIssuer: https://coupee.cdv-ardennes.fr/realms/coupee
+  oidcClientId: benevolio
   # Where the receipt overlay is rendered. Empty → the Gotenberg Service this chart
   # deploys. Set it to point at an instance that already exists somewhere else.
   gotenbergDsn: ""
@@ -173,6 +180,9 @@ secrets:
   # with the literal key "s3mock" and the receipt is lost. A refused deploy is better.
   s3Key: ""
   s3Secret: ""
+  # The Keycloak client's secret (OIDC_CLIENT_SECRET in CD). REQUIRED: the development
+  # default would be sent to Keycloak instead, and every login refused.
+  oidcClientSecret: ""
   # The restic repository's password (RESTIC_PASSWORD in CD). REQUIRED while
   # database.backup is enabled. Losing it loses every backup: keep a copy outside the
   # cluster and outside GitHub, which only lets it be written, never read back.
